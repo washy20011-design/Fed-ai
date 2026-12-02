@@ -7,23 +7,23 @@
   <style>
     :root {
       --bg: #f4f7fd;
-      --glass: rgba(255, 255, 255, 0.78);
-      --glass-strong: rgba(255, 255, 255, 0.92);
+      --glass: rgba(255, 255, 255, 0.80);
+      --glass-strong: rgba(255, 255, 255, 0.94);
       --surface-2: #eaf0fc;
       --pill: #e2ebff;
       --text: #121622;
       --muted: #5d6679;
-      --border: rgba(196, 208, 232, 0.75);
+      --border: rgba(196, 208, 232, 0.8);
       --accent: #3569f5;
       --accent-2: #7c5dfa;
       --admin-grad: linear-gradient(135deg, #2563eb, #7c3aed, #db2777);
       --danger: #dc2626;
       --ok: #059669;
-      --radius-xl: 26px;
+      --radius-xl: 24px;
       --radius-lg: 18px;
-      --radius-md: 14px;
+      --radius-md: 13px;
       --radius-pill: 999px;
-      --shadow-soft: 0 10px 32px rgba(24, 39, 75, 0.08);
+      --shadow-soft: 0 10px 30px rgba(24, 39, 75, 0.08);
     }
 
     * { box-sizing: border-box; }
@@ -39,17 +39,40 @@
         linear-gradient(180deg, #eef3ff 0%, #f7f9fe 55%, #f1f5fc 100%);
     }
 
-    @keyframes pulseGlow {
-      0%, 100% { box-shadow: 0 0 0 0 rgba(53, 105, 245, 0.35); }
-      50% { box-shadow: 0 0 0 7px rgba(53, 105, 245, 0); }
-    }
-
     @keyframes fadeSlide {
-      from { opacity: 0; transform: translateY(6px); filter: blur(4px); }
+      from { opacity: 0; transform: translateY(6px); filter: blur(3px); }
       to { opacity: 1; transform: translateY(0); filter: blur(0); }
     }
+    @keyframes pulseGlow {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(53, 105, 245, 0.30); }
+      50% { box-shadow: 0 0 0 6px rgba(53, 105, 245, 0); }
+    }
 
-    /* Экран входа / регистрации */
+    /* Тост-уведомления */
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%) translateY(-20px);
+      background: #111827;
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: var(--radius-pill);
+      font-size: 13.5px;
+      font-weight: 600;
+      z-index: 999;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.22s ease;
+      max-width: 92vw;
+      text-align: center;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.22);
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.ok { background: #065f46; }
+    .toast.err { background: #991b1b; }
+
+    /* Экран входа */
     .auth-screen {
       display: none;
       min-height: 100dvh;
@@ -58,18 +81,16 @@
       padding: 20px;
     }
     .auth-screen.show { display: flex; }
-
     .auth-card {
       width: 100%;
       max-width: 410px;
       background: var(--glass-strong);
       backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
       border: 1px solid var(--border);
       border-radius: var(--radius-xl);
-      padding: 28px 24px;
+      padding: 26px 22px;
       box-shadow: var(--shadow-soft);
-      animation: fadeSlide 0.25s ease;
+      animation: fadeSlide 0.22s ease;
     }
     .auth-tabs {
       display: grid;
@@ -77,12 +98,12 @@
       background: var(--surface-2);
       padding: 4px;
       border-radius: var(--radius-pill);
-      margin: 18px 0;
+      margin: 16px 0;
     }
     .auth-tab {
       border: none;
       background: transparent;
-      padding: 9px 12px;
+      padding: 9px;
       border-radius: var(--radius-pill);
       font-weight: 600;
       font-size: 14px;
@@ -94,52 +115,40 @@
       color: var(--text);
       box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
     }
-    .field {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-bottom: 14px;
-    }
-    .field label {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--muted);
-    }
-    .field input {
+
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+    .field input, .field select, .field textarea {
       width: 100%;
-      padding: 12px 14px;
+      padding: 10px 13px;
       border-radius: var(--radius-md);
       border: 1px solid var(--border);
       background: #fff;
-      font-size: 15px;
+      font-size: 14px;
+      font-family: inherit;
       outline: none;
     }
-    .field input:focus {
-      border-color: var(--accent);
-    }
+    .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); }
+
     .primary-btn {
       width: 100%;
       border: none;
       border-radius: var(--radius-pill);
-      padding: 12px 18px;
+      padding: 11px 16px;
       background: linear-gradient(135deg, var(--accent), var(--accent-2));
       color: #fff;
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
       cursor: pointer;
     }
-    .auth-err {
-      color: var(--danger);
-      font-size: 13px;
-      margin-bottom: 12px;
-      min-height: 18px;
-    }
+    .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .auth-err { color: var(--danger); font-size: 13px; margin-bottom: 10px; min-height: 18px; }
 
-    /* Основное приложение */
+    /* Основной макет */
     .app {
       display: none;
       height: 100dvh;
-      max-width: 1320px;
+      max-width: 1340px;
       margin: 0 auto;
       position: relative;
       overflow: hidden;
@@ -150,11 +159,10 @@
       width: 304px;
       background: var(--glass-strong);
       backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
       border-right: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      padding: 16px 14px;
+      padding: 14px;
       z-index: 30;
       transition: transform 0.22s ease;
     }
@@ -178,12 +186,7 @@
     }
     .backdrop.show { display: block; }
 
-    .sb-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 2px 6px 12px;
-    }
+    .sb-top { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 10px; }
     .sb-brand {
       font-size: 21px;
       font-weight: 800;
@@ -213,63 +216,52 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 12px 16px;
+      padding: 11px 15px;
       border: 1px solid var(--border);
       border-radius: var(--radius-pill);
       background: #fff;
       color: var(--text);
-      font-size: 14.5px;
+      font-size: 14px;
       font-weight: 600;
       cursor: pointer;
       margin-bottom: 10px;
       animation: pulseGlow 3.2s infinite;
     }
 
-    .nav-list {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
+    .nav-list { display: flex; flex-direction: column; gap: 2px; }
     .nav-item {
       display: flex;
       align-items: center;
-      gap: 11px;
-      padding: 9px 12px;
+      gap: 10px;
+      padding: 8px 12px;
       border: none;
       border-radius: var(--radius-pill);
       background: transparent;
       color: var(--text);
-      font-size: 14px;
+      font-size: 13.5px;
       cursor: pointer;
       text-align: left;
     }
     .nav-item:hover, .nav-item.active { background: var(--surface-2); }
 
     .section-title {
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
-      padding: 12px 10px 6px;
+      padding: 11px 8px 5px;
       display: flex;
       align-items: center;
       justify-content: space-between;
     }
 
-    .notes-box {
-      padding: 0 4px;
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      max-height: 92px;
-      overflow-y: auto;
-    }
+    .notes-box { display: flex; flex-direction: column; gap: 5px; max-height: 86px; overflow-y: auto; }
     .note-chip {
       font-size: 12.5px;
-      padding: 7px 11px;
+      padding: 7px 10px;
       border-radius: var(--radius-md);
-      background: rgba(255, 255, 255, 0.85);
+      background: #fff;
       border: 1px solid var(--border);
       cursor: pointer;
       white-space: nowrap;
@@ -277,67 +269,29 @@
       text-overflow: ellipsis;
     }
 
-    .chat-history {
-      flex: 1;
-      overflow-y: auto;
-      padding: 4px;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-    .chat-row {
-      padding: 9px 12px;
-      border-radius: var(--radius-md);
-      cursor: pointer;
-      border: 1px solid transparent;
-    }
-    .chat-row:hover { background: rgba(255, 255, 255, 0.7); }
-    .chat-row.active {
-      background: #fff;
-      border-color: rgba(53, 105, 245, 0.35);
-      box-shadow: 0 2px 10px rgba(53, 105, 245, 0.08);
-    }
-    .chat-row-title {
-      font-size: 13.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .chat-row-sub {
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-top: 2px;
-    }
+    .chat-history { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 2px 0; }
+    .chat-row { padding: 8px 10px; border-radius: var(--radius-md); cursor: pointer; border: 1px solid transparent; }
+    .chat-row:hover { background: rgba(255, 255, 255, 0.75); }
+    .chat-row.active { background: #fff; border-color: rgba(53, 105, 245, 0.35); }
+    .chat-row-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-row-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
-    .sb-footer {
-      border-top: 1px solid var(--border);
-      padding-top: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .profile-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
+    .sb-footer { border-top: 1px solid var(--border); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+    .profile-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .profile-btn {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 9px;
       border: none;
       background: transparent;
       cursor: pointer;
-      padding: 4px;
-      border-radius: var(--radius-md);
+      padding: 3px;
       text-align: left;
       min-width: 0;
     }
     .avatar {
-      width: 36px;
-      height: 36px;
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
       background: #111521;
       color: #fff;
@@ -345,12 +299,12 @@
       align-items: center;
       justify-content: center;
       font-weight: 700;
-      font-size: 14px;
+      font-size: 13px;
       flex-shrink: 0;
     }
     .plan-pill {
       display: inline-block;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 800;
       letter-spacing: 0.05em;
       padding: 2px 8px;
@@ -359,11 +313,7 @@
       color: var(--accent);
       margin-top: 2px;
     }
-    .plan-pill.admin {
-      background: var(--admin-grad);
-      color: #fff;
-    }
-
+    .plan-pill.admin { background: var(--admin-grad); color: #fff; }
     .admin-launch-btn {
       display: none;
       width: 100%;
@@ -378,170 +328,129 @@
     }
     .admin-launch-btn.show { display: block; }
 
-    /* Правая основная колонка */
-    .main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
+    /* Правая часть */
+    .main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; gap: 8px; }
+    .topbar-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 
-    .topbar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 12px 16px;
-      gap: 10px;
-    }
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      min-width: 0;
-    }
-
-    .model-wrap {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-    }
+    .model-wrap { position: relative; display: inline-flex; align-items: center; }
     .model-select {
       appearance: none;
       background: var(--glass-strong);
-      backdrop-filter: blur(14px);
       border: 1px solid var(--border);
       border-radius: var(--radius-pill);
-      padding: 9px 36px 9px 15px;
-      font-size: 14.5px;
+      padding: 8px 34px 8px 14px;
+      font-size: 14px;
       font-weight: 700;
       color: var(--text);
       cursor: pointer;
-      max-width: 270px;
+      max-width: 245px;
       box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
     }
-    .model-wrap::after {
-      content: "▾";
-      position: absolute;
-      right: 14px;
-      pointer-events: none;
-      color: var(--muted);
-      font-size: 12px;
-    }
+    .model-wrap::after { content: "▾"; position: absolute; right: 13px; pointer-events: none; color: var(--muted); font-size: 12px; }
 
-    .content {
-      flex: 1;
-      overflow-y: auto;
-      padding: 10px 16px 24px;
-      display: flex;
-      flex-direction: column;
-    }
-
-    .hero {
-      margin: auto;
-      text-align: center;
-      max-width: 540px;
-      padding: 24px 12px;
-      animation: fadeSlide 0.25s ease;
-    }
+    .content { flex: 1; overflow-y: auto; padding: 8px 14px 20px; display: flex; flex-direction: column; }
+    .hero { margin: auto; text-align: center; max-width: 520px; padding: 20px 10px; animation: fadeSlide 0.22s ease; }
     .spark {
-      font-size: 36px;
-      line-height: 1;
-      margin-bottom: 12px;
+      font-size: 34px;
+      margin-bottom: 10px;
       background: linear-gradient(135deg, #3569f5, #8b5cf6, #ec4899);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
     }
-    .hero h1 {
-      margin: 0 0 8px;
-      font-size: 27px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .hero p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 14px;
-      line-height: 1.45;
-    }
+    .hero h1 { margin: 0 0 8px; font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .hero p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 
-    .messages {
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      max-width: 820px;
-      width: 100%;
-      margin: 0 auto;
-    }
+    .messages { display: flex; flex-direction: column; gap: 12px; max-width: 820px; width: 100%; margin: 0 auto; }
     .msg {
-      padding: 14px 17px;
+      padding: 13px 16px;
       border-radius: var(--radius-lg);
       line-height: 1.55;
-      font-size: 15px;
+      font-size: 14.5px;
       white-space: pre-wrap;
       word-break: break-word;
-      animation: fadeSlide 0.2s ease;
+      animation: fadeSlide 0.18s ease;
     }
-    .msg.user {
-      align-self: flex-end;
-      background: var(--pill);
-      max-width: 84%;
-    }
+    .msg.user { align-self: flex-end; background: var(--pill); max-width: 84%; }
     .msg.assistant {
       align-self: flex-start;
       background: var(--glass-strong);
       border: 1px solid var(--border);
-      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
       max-width: 100%;
     }
-    .msg-meta {
-      font-size: 11.5px;
-      color: var(--muted);
-      margin-bottom: 6px;
-      font-weight: 700;
-    }
+    .msg-meta { font-size: 11px; color: var(--muted); margin-bottom: 5px; font-weight: 700; }
+    .gen-img-wrap { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+    .gen-img { max-width: min(100%, 420px); border-radius: 14px; border: 1px solid var(--border); cursor: pointer; }
 
-    /* Нижняя liquid-glass карточка ввода */
-    .composer-wrap {
-      padding: 6px 16px 16px;
-      max-width: 852px;
-      width: 100%;
-      margin: 0 auto;
-    }
+    /* Панель ввода */
+    .composer-wrap { padding: 6px 14px 14px; max-width: 848px; width: 100%; margin: 0 auto; }
     .composer {
       background: var(--glass-strong);
       backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
       border: 1px solid var(--border);
       border-radius: var(--radius-xl);
-      padding: 12px 15px;
+      padding: 11px 14px;
       box-shadow: var(--shadow-soft);
     }
     .limit-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      font-size: 12.5px;
+      gap: 8px;
+      font-size: 12px;
       color: var(--muted);
       padding-bottom: 8px;
       margin-bottom: 8px;
       border-bottom: 1px solid rgba(203, 213, 233, 0.6);
     }
-    .limit-bar.exhausted {
-      color: var(--danger);
-      font-weight: 700;
-    }
+    .limit-bar.exhausted { color: var(--danger); font-weight: 700; }
 
     .link-btn {
       border: none;
       background: var(--surface-2);
       color: var(--text);
       border-radius: var(--radius-pill);
-      padding: 5px 11px;
+      padding: 6px 11px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
+    }
+    .link-btn.active { background: var(--accent); color: #fff; }
+    .link-btn.danger { background: #fee2e2; color: #991b1b; }
+    .link-btn.ok { background: #d1fae5; color: #065f46; }
+
+    .img-controls {
+      display: none;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+      padding: 8px 10px;
+      background: rgba(53, 105, 245, 0.06);
+      border-radius: var(--radius-md);
+      font-size: 12.5px;
+    }
+    .img-controls.show { display: flex; }
+    .img-controls select {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-pill);
+      padding: 4px 10px;
+      background: #fff;
+      font-size: 12px;
+    }
+
+    .at-menu { display: none; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+    .at-menu.show { display: flex; }
+    .at-chip {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-2);
+      border: none;
+      cursor: pointer;
+      font-weight: 500;
     }
 
     textarea.prompt {
@@ -554,33 +463,11 @@
       line-height: 1.45;
       color: var(--text);
       background: transparent;
-      min-height: 44px;
-      max-height: 160px;
+      min-height: 42px;
+      max-height: 150px;
     }
 
-    .at-menu {
-      display: none;
-      gap: 6px;
-      flex-wrap: wrap;
-      margin-bottom: 8px;
-    }
-    .at-menu.show { display: flex; }
-    .at-chip {
-      font-size: 12px;
-      padding: 4px 10px;
-      border-radius: var(--radius-pill);
-      background: var(--surface-2);
-      border: none;
-      cursor: pointer;
-      font-weight: 500;
-    }
-
-    .composer-actions {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-top: 6px;
-    }
+    .composer-actions { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; gap: 8px; }
     .send-btn {
       border: none;
       border-radius: var(--radius-pill);
@@ -588,68 +475,54 @@
       color: #fff;
       font-weight: 600;
       font-size: 13.5px;
-      padding: 9px 18px;
+      padding: 8px 16px;
       cursor: pointer;
     }
-    .send-btn:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
+    .send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
     /* Модальные окна */
     .modal-backdrop {
       display: none;
       position: fixed;
       inset: 0;
-      background: rgba(15, 23, 42, 0.48);
+      background: rgba(15, 23, 42, 0.50);
       backdrop-filter: blur(4px);
       z-index: 60;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: 12px;
     }
     .modal-backdrop.open { display: flex; }
     .modal {
       background: #fff;
       border-radius: var(--radius-xl);
-      max-width: 740px;
+      max-width: 780px;
       width: 100%;
-      max-height: 90dvh;
+      max-height: 92dvh;
       overflow-y: auto;
-      padding: 22px;
+      padding: 20px;
       border: 1px solid var(--border);
-      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
-      animation: fadeSlide 0.2s ease;
+      box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+      animation: fadeSlide 0.18s ease;
     }
-    .plans-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 12px;
-      margin: 14px 0;
-    }
+
+    .plans-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 10px; margin: 12px 0; }
     .plan-card {
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 15px;
+      padding: 14px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
     }
-    .plan-card.current {
-      border-color: var(--accent);
-      background: rgba(53, 105, 245, 0.06);
-    }
-    .plan-price {
-      font-size: 22px;
-      font-weight: 800;
-      margin: 4px 0;
-    }
+    .plan-card.current { border-color: var(--accent); background: rgba(53, 105, 245, 0.06); }
+    .plan-price { font-size: 21px; font-weight: 800; margin: 4px 0; }
     .plan-btn {
       width: 100%;
       border: none;
       border-radius: var(--radius-pill);
-      padding: 10px 12px;
+      padding: 9px 12px;
       font-weight: 600;
       cursor: pointer;
       background: var(--text);
@@ -657,46 +530,57 @@
     }
     .plan-card.current .plan-btn { background: var(--accent); }
 
-    .tbank-box {
-      background: #fffbeb;
-      border: 1px solid #fde68a;
-      border-radius: var(--radius-lg);
-      padding: 16px;
-      margin-top: 12px;
-    }
+    .tbank-box { background: #fffbeb; border: 1px solid #fde68a; border-radius: var(--radius-lg); padding: 14px; margin-top: 10px; }
     .phone-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      gap: 8px;
       background: #fff;
       border: 1px solid #fcd34d;
       border-radius: var(--radius-md);
-      padding: 10px 14px;
-      margin: 10px 0;
+      padding: 9px 12px;
+      margin: 8px 0;
       font-weight: 700;
-      font-size: 16px;
+      font-size: 15px;
     }
 
-    .quota-row {
+    .quota-row { display: flex; flex-direction: column; gap: 4px; padding: 7px 0; border-bottom: 1px solid #f1f5f9; font-size: 12.5px; }
+    .bar-bg { height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+    /* Вкладки админки */
+    .admin-tabs {
       display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 8px 0;
-      border-bottom: 1px solid #f1f5f9;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 10px;
+      margin: 10px 0 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .admin-tab {
+      border: none;
+      background: var(--surface-2);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: var(--radius-pill);
       font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
     }
-    .bar-bg {
-      height: 6px;
-      border-radius: 999px;
-      background: #e2e8f0;
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
-    }
+    .admin-tab.active { background: var(--text); color: #fff; }
+    .admin-pane { display: none; }
+    .admin-pane.active { display: block; }
 
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+    .admin-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      margin-bottom: 10px;
+      background: #fafcff;
+    }
     .admin-user-row {
       display: flex;
       flex-wrap: wrap;
@@ -707,11 +591,14 @@
       border: 1px solid var(--border);
       border-radius: var(--radius-md);
       margin-bottom: 8px;
-      font-size: 13.5px;
+      font-size: 13px;
+      background: #fff;
     }
   </style>
 </head>
 <body>
+  <div class="toast" id="toast"></div>
+
   <!-- Экран входа / регистрации -->
   <div class="auth-screen" id="authScreen">
     <div class="auth-card">
@@ -719,8 +606,8 @@
       <div style="color:var(--muted);font-size:13.5px;margin-top:4px;">Войдите в аккаунт или создайте новый</div>
 
       <div class="auth-tabs">
-        <button class="auth-tab active" id="tabLogin" onclick="setAuthMode('login')">Вход</button>
-        <button class="auth-tab" id="tabReg" onclick="setAuthMode('register')">Регистрация</button>
+        <button class="auth-tab active" id="tabLogin" type="button">Вход</button>
+        <button class="auth-tab" id="tabReg" type="button">Регистрация</button>
       </div>
 
       <div class="auth-err" id="authErr"></div>
@@ -734,57 +621,55 @@
         <input type="password" id="authPass" placeholder="••••••••" autocomplete="current-password" />
       </div>
 
-      <button class="primary-btn" id="authSubmitBtn" onclick="submitAuth()">Войти</button>
+      <button class="primary-btn" id="authSubmitBtn" type="button">Войти</button>
     </div>
   </div>
 
   <!-- Основной интерфейс -->
-  <div class="backdrop" id="backdrop" onclick="toggleSidebar(false)"></div>
+  <div class="backdrop" id="backdrop"></div>
 
   <div class="app" id="appRoot">
     <aside class="sidebar" id="sidebar">
       <div class="sb-top">
         <span class="sb-brand">Fed ai</span>
-        <button class="icon-btn" onclick="toggleSidebar(false)" title="Закрыть">✕</button>
+        <button class="icon-btn" id="closeSidebarBtn" type="button" title="Закрыть">✕</button>
       </div>
 
-      <button class="new-chat-pill" onclick="startNewChat()">
+      <button class="new-chat-pill" id="sbNewChatBtn" type="button">
         <span>✎</span>
         <span>Новый чат</span>
       </button>
 
       <nav class="nav-list">
-        <button class="nav-item active" onclick="setSection('chats', this)">💬 Чаты</button>
-        <button class="nav-item" onclick="setSection('library', this)">⊞ Библиотека</button>
-        <button class="nav-item" onclick="setSection('scheduled', this)">◷ Запланировано</button>
-        <button class="nav-item" onclick="setSection('students', this)">🎓 Учащиеся</button>
-        <button class="nav-item" onclick="setSection('more', this)">••• Ещё</button>
+        <button class="nav-item active" type="button" data-sec="chats">💬 Чаты</button>
+        <button class="nav-item" type="button" data-sec="library">⊞ Библиотека</button>
+        <button class="nav-item" type="button" data-sec="scheduled">◷ Запланировано</button>
+        <button class="nav-item" type="button" data-sec="students">🎓 Учащиеся</button>
+        <button class="nav-item" type="button" data-sec="more">••• Ещё</button>
       </nav>
 
       <div class="section-title">
         <span>Блокноты</span>
-        <button class="link-btn" onclick="addNote()">+ Новый блокнот</button>
+        <button class="link-btn" id="addNoteBtn" type="button">+ Новый</button>
       </div>
       <div class="notes-box" id="notesList"></div>
 
-      <div class="section-title">
-        <span>История чатов</span>
-      </div>
+      <div class="section-title"><span>История чатов</span></div>
       <div class="chat-history" id="chatHistory"></div>
 
       <div class="sb-footer">
-        <button class="admin-launch-btn" id="adminPanelBtn" onclick="openAdminModal()">⚡ Админ-панель</button>
+        <button class="admin-launch-btn" id="adminPanelBtn" type="button">⚡ Админ-панель</button>
         <div class="profile-row">
-          <button class="profile-btn" onclick="openPlansModal()">
+          <button class="profile-btn" id="openPlansProfileBtn" type="button">
             <div class="avatar" id="userAvatar">W</div>
             <div style="min-width:0;">
-              <div id="userEmailLabel" style="font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Washy</div>
+              <div id="userEmailLabel" style="font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">user</div>
               <span class="plan-pill" id="sidebarPlanBadge">BASIC</span>
             </div>
           </button>
-          <div style="display:flex;gap:4px;">
-            <button class="icon-btn" onclick="openPlansModal()" title="Тарифы и оплата">💳</button>
-            <button class="icon-btn" onclick="logout()" title="Выйти">⎋</button>
+          <div style="display:flex;gap:3px;">
+            <button class="icon-btn" id="openPlansIconBtn" type="button" title="Тарифы">💳</button>
+            <button class="icon-btn" id="logoutBtn" type="button" title="Выйти">⎋</button>
           </div>
         </div>
       </div>
@@ -793,14 +678,14 @@
     <main class="main">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" onclick="toggleSidebar(true)" title="Меню">☰</button>
+          <button class="icon-btn" id="openSidebarBtn" type="button" title="Меню">☰</button>
           <div class="model-wrap">
-            <select class="model-select" id="modelSelect" onchange="onModelChange(this.value)"></select>
+            <select class="model-select" id="modelSelect"></select>
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button class="icon-btn" onclick="startNewChat()" title="Новый чат">✎</button>
-          <button class="avatar" style="width:32px;height:32px;font-size:12px;border:none;cursor:pointer;" onclick="openPlansModal()" id="topAvatar">W</button>
+        <div style="display:flex;align-items:center;gap:6px;">
+          <button class="icon-btn" id="topNewChatBtn" type="button" title="Новый чат">✎</button>
+          <button class="avatar" id="topAvatarBtn" type="button" style="width:32px;height:32px;font-size:12px;border:none;cursor:pointer;">W</button>
         </div>
       </header>
 
@@ -808,7 +693,7 @@
         <div class="hero" id="heroBlock">
           <div class="spark">✦</div>
           <h1 id="heroTitle">Привет! Что вас интересует?</h1>
-          <p>При выборе новой модели сверху автоматически открывается новый чат, чтобы контексты не смешивались.</p>
+          <p>Выбор новой модели сверху автоматически открывает новый чат. Для генерации изображений нажмите «🎨 Картинка» внизу.</p>
         </div>
         <div class="messages" id="messagesList"></div>
       </div>
@@ -816,138 +701,292 @@
       <div class="composer-wrap">
         <div class="composer">
           <div class="limit-bar" id="limitBar">
-            <span id="limitText">Загрузка квоты...</span>
-            <button class="link-btn" onclick="openPlansModal()">Смотреть расход</button>
+            <span id="limitText">Загрузка...</span>
+            <button class="link-btn" id="watchUsageBtn" type="button">Смотреть расход</button>
+          </div>
+
+          <div class="img-controls" id="imgControls">
+            <span><b>Режим картинки:</b></span>
+            <select id="imgModelSelect"></select>
+            <select id="imgSizeSelect">
+              <option value="1024x1024">1:1 (1024×1024)</option>
+              <option value="1024x1792">9:16 (вертикальная)</option>
+              <option value="1792x1024">16:9 (широкая)</option>
+            </select>
+            <span id="imgQuotaLabel" style="color:var(--muted);"></span>
           </div>
 
           <div class="at-menu" id="atMenu">
-            <button class="at-chip" onclick="insertAt('@кратко ')">@кратко</button>
-            <button class="at-chip" onclick="insertAt('@пошагово ')">@пошагово</button>
-            <button class="at-chip" onclick="insertAt('@код ')">@код</button>
-            <button class="at-chip" onclick="insertAt('@конспект ')">@конспект</button>
+            <button class="at-chip" type="button" data-at="@кратко ">@кратко</button>
+            <button class="at-chip" type="button" data-at="@пошагово ">@пошагово</button>
+            <button class="at-chip" type="button" data-at="@код ">@код</button>
+            <button class="at-chip" type="button" data-at="__IMG__">@картинка</button>
           </div>
 
-          <textarea
-            id="promptInput"
-            class="prompt"
-            placeholder='Введите "@", чтобы увидеть больше инструментов'
-            rows="1"
-            oninput="handlePromptInput(this)"
-            onkeydown="handleKeyDown(event)"
-          ></textarea>
+          <textarea id="promptInput" class="prompt" placeholder='Введите "@", чтобы увидеть больше инструментов' rows="1"></textarea>
 
           <div class="composer-actions">
-            <button class="icon-btn" onclick="insertAt('@')" title="Инструменты @">+</button>
-            <button class="send-btn" id="sendBtn" onclick="sendMessage()">Отправить</button>
+            <div style="display:flex;align-items:center;gap:6px;">
+              <button class="icon-btn" id="plusAtBtn" type="button" title="Инструменты @">+</button>
+              <button class="link-btn" id="toggleImgModeBtn" type="button">🎨 Картинка</button>
+            </div>
+            <button class="send-btn" id="sendBtn" type="button">Отправить</button>
           </div>
         </div>
       </div>
     </main>
   </div>
 
-  <!-- Модальное окно тарифов, расхода токенов и оплаты Т-Банк -->
-  <div class="modal-backdrop" id="plansModal" onclick="if(event.target===this)closePlansModal()">
+  <!-- Модалка тарифов и Т-Банка -->
+  <div class="modal-backdrop" id="plansModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h2 style="margin:0;font-size:20px;">Тарифы, квота токенов и оплата</h2>
-        <button class="icon-btn" onclick="closePlansModal()">✕</button>
+        <h2 style="margin:0;font-size:19px;">Тарифы, квота токенов и оплата</h2>
+        <button class="icon-btn" id="closePlansBtn" type="button">✕</button>
       </div>
-      <p style="color:var(--muted);font-size:13px;margin:6px 0 0;">
-        Расход считается по объёму токенов контекста и ответа. Выберите тариф или оплатите через Т-Банк.
-      </p>
-
       <div class="plans-grid" id="plansGrid"></div>
 
-      <!-- Блок оплаты через Т-Банк -->
       <div class="tbank-box" id="tbankBox" style="display:none;">
-        <div style="font-weight:800;font-size:15px;" id="tbankTitle">Оплата через Т-Банк (СБП / по номеру телефона)</div>
-        <div style="font-size:13px;color:#78350f;margin-top:4px;">
-          Переведите точную сумму по номеру телефона в Т-Банк, указав в комментарии ваш email (<b id="tbankUserEmail"></b>), затем нажмите «Я перевёл».
+        <div style="font-weight:800;font-size:14.5px;" id="tbankTitle">Оплата через Т-Банк</div>
+        <div style="font-size:12.5px;color:#78350f;margin-top:4px;">
+          Переведите сумму по номеру телефона (<span id="tbankRecipientText"></span>), в комментарии укажите <b id="tbankUserEmail"></b>.
         </div>
         <div class="phone-row">
-          <span id="tbankPhoneText">+7 (999) 000-00-00</span>
-          <button class="link-btn" onclick="copyTbankPhone()">Скопировать</button>
+          <span id="tbankPhoneText"></span>
+          <button class="link-btn" id="copyPhoneBtn" type="button">Скопировать</button>
+        </div>
+        <div class="field" style="margin-bottom:8px;">
+          <input type="text" id="tbankCommentInput" placeholder="Комментарий к переводу / последние 4 цифры карты (необязательно)" />
         </div>
         <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button class="link-btn" onclick="document.getElementById('tbankBox').style.display='none'">Отмена</button>
-          <button class="send-btn" id="confirmPayBtn" onclick="confirmTbankPayment()">Я перевёл — активировать</button>
+          <button class="link-btn" id="cancelPayBtn" type="button">Отмена</button>
+          <button class="send-btn" id="confirmPayBtn" type="button">Я перевёл</button>
         </div>
       </div>
 
-      <div style="border-top:1px solid var(--border);padding-top:14px;margin-top:14px;">
-        <div style="font-weight:700;font-size:14px;margin-bottom:8px;">Расход квоты по моделям (сегодня)</div>
+      <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:12px;">
+        <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Расход квоты по моделям (сегодня)</div>
         <div id="usageBreakdown"></div>
       </div>
     </div>
   </div>
 
-  <!-- Модальное окно админки (только для washy20011@gmail.com) -->
-  <div class="modal-backdrop" id="adminModal" onclick="if(event.target===this)closeAdminModal()">
+  <!-- Админ-панель -->
+  <div class="modal-backdrop" id="adminModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;">
-        <h2 style="margin:0;font-size:20px;">⚡ Админ-панель Fed ai</h2>
-        <button class="icon-btn" onclick="closeAdminModal()">✕</button>
-      </div>
-      <p style="color:var(--muted);font-size:13px;margin:6px 0 14px;">
-        Управление вашим статусом (Admin / Pro / Plus / Basic) и аккаунтами пользователей. Статус <b>Admin</b> доступен только вам.
-      </p>
-
-      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
-        <button class="send-btn" onclick="adminSetSelfPlan('admin')">Сделать себе ADMIN (безлимит)</button>
-        <button class="link-btn" onclick="adminSetSelfPlan('pro')">Переключить себя на PRO</button>
-        <button class="link-btn" onclick="adminSetSelfPlan('plus')">Переключить себя на PLUS</button>
-        <button class="link-btn" onclick="adminSetSelfPlan('basic')">Переключить себя на BASIC</button>
-        <button class="link-btn" onclick="adminResetUsage()">Сбросить мой расход</button>
+        <h2 style="margin:0;font-size:19px;">⚡ Админ-панель Fed ai</h2>
+        <button class="icon-btn" id="closeAdminBtn" type="button">✕</button>
       </div>
 
-      <div style="font-weight:700;font-size:14px;margin-bottom:8px;">Аккаунты</div>
-      <div id="adminUsersList"></div>
+      <div class="admin-tabs">
+        <button class="admin-tab active" type="button" data-pane="paneApi">API и ключи</button>
+        <button class="admin-tab" type="button" data-pane="paneUsers">Пользователи</button>
+        <button class="admin-tab" type="button" data-pane="paneQuotas">Тарифы и лимиты</button>
+        <button class="admin-tab" type="button" data-pane="paneDb">База данных</button>
+        <button class="admin-tab" type="button" data-pane="panePays">Оплаты</button>
+      </div>
 
-      <div style="font-weight:700;font-size:14px;margin:14px 0 8px;">Последние оплаты (Т-Банк)</div>
-      <div id="adminPaymentsList" style="font-size:13px;color:var(--muted);"></div>
+      <!-- Вкладка 1: API, ключи, быстрый статус -->
+      <div class="admin-pane active" id="paneApi">
+        <div class="admin-card">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Быстрое переключение моего статуса</div>
+          <div style="display:flex;flex-wrap:wrap;gap:6px;" id="selfStatusBtns">
+            <button class="send-btn" type="button" data-self-plan="admin">Сделать себе ADMIN</button>
+            <button class="link-btn" type="button" data-self-plan="pro">PRO</button>
+            <button class="link-btn" type="button" data-self-plan="plus">PLUS</button>
+            <button class="link-btn" type="button" data-self-plan="basic">BASIC</button>
+            <button class="link-btn ok" type="button" id="resetSelfUsageBtn">Сбросить мой расход</button>
+          </div>
+        </div>
+
+        <div class="admin-card">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Настройки шлюза и API-ключа</div>
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;" id="apiStatusLine">Статус: —</div>
+
+          <div class="field">
+            <label>API Base URL (например https://api.gym-rat.online/v1)</label>
+            <input type="text" id="cfgApiBaseUrl" placeholder="https://api.gym-rat.online/v1" />
+          </div>
+          <div class="field">
+            <label>API Key (текущий: <span id="cfgApiKeyMasked">не задан</span>)</label>
+            <input type="password" id="cfgApiKey" placeholder="Вставьте новый ключ (sk-ant-... или sk-...)" />
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Модель по умолчанию для картинок</label>
+              <input type="text" id="cfgImageModel" placeholder="gpt-image-1 / dall-e-3 / flux" />
+            </div>
+            <div class="field">
+              <label>Телефон Т-Банка для оплаты</label>
+              <input type="text" id="cfgTbankPhone" placeholder="+7 (999) 000-00-00" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <label>Получатель Т-Банк</label>
+              <input type="text" id="cfgTbankRecipient" placeholder="Fed ai • Т-Банк" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                <input type="checkbox" id="cfgAutoApprove" style="width:auto;" />
+                Автоподтверждать оплаты Т-Банка
+              </label>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+            <button class="send-btn" id="saveApiCfgBtn" type="button">Сохранить настройки</button>
+            <button class="link-btn" id="refreshModelsBtn" type="button">🔄 Проверить ключ и обновить модели</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Вкладка 2: Пользователи -->
+      <div class="admin-pane" id="paneUsers">
+        <div class="admin-card">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Создать пользователя</div>
+          <div class="grid-2">
+            <div class="field"><input type="email" id="newUserEmail" placeholder="Email" /></div>
+            <div class="field"><input type="text" id="newUserPass" placeholder="Пароль (от 6 симв.)" /></div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <select id="newUserPlan" style="padding:7px 10px;border-radius:10px;border:1px solid var(--border);">
+              <option value="basic">Basic</option>
+              <option value="plus">Plus</option>
+              <option value="pro">Pro</option>
+              <option value="admin">Admin</option>
+            </select>
+            <label style="font-size:13px;display:flex;align-items:center;gap:5px;">
+              <input type="checkbox" id="newUserAdmin" /> Права админа
+            </label>
+            <button class="send-btn" id="createUserBtn" type="button">Добавить</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <input type="text" id="userSearchInput" placeholder="Поиск пользователя по email..." />
+        </div>
+        <div id="adminUsersList"></div>
+      </div>
+
+      <!-- Вкладка 3: Тарифы и лимиты -->
+      <div class="admin-pane" id="paneQuotas">
+        <div class="admin-card">
+          <div class="grid-2">
+            <div class="field"><label>Цена Plus (₽)</label><input type="number" id="cfgPricePlus" /></div>
+            <div class="field"><label>Цена Pro (₽)</label><input type="number" id="cfgPricePro" /></div>
+            <div class="field"><label>Basic стандарт (токены/день)</label><input type="number" id="cfgQBasicStd" /></div>
+            <div class="field"><label>Basic Opus / GPT-6 Sol (ток.)</label><input type="number" id="cfgQBasicRes" /></div>
+            <div class="field"><label>Plus стандарт (токены/день)</label><input type="number" id="cfgQPlusStd" /></div>
+            <div class="field"><label>Plus Opus 5.5 (токены/день)</label><input type="number" id="cfgQPlusOpus" /></div>
+            <div class="field"><label>Plus GPT Astra (токены/день)</label><input type="number" id="cfgQPlusAstra" /></div>
+            <div class="field"><label>Plus Gemini Carbon (токены/день)</label><input type="number" id="cfgQPlusCarbon" /></div>
+            <div class="field"><label>Pro стандарт (токены/день)</label><input type="number" id="cfgQProStd" /></div>
+            <div class="field"><label>Pro Fable 5.1 / 5.2 (токены/день)</label><input type="number" id="cfgQProFable" /></div>
+            <div class="field"><label>Картинки Basic (в день)</label><input type="number" id="cfgImgBasic" /></div>
+            <div class="field"><label>Картинки Plus (в день)</label><input type="number" id="cfgImgPlus" /></div>
+            <div class="field"><label>Картинки Pro (в день)</label><input type="number" id="cfgImgPro" /></div>
+          </div>
+          <button class="send-btn" id="saveQuotasBtn" type="button">Сохранить тарифы и лимиты</button>
+        </div>
+      </div>
+
+      <!-- Вкладка 4: База данных и бэкап -->
+      <div class="admin-pane" id="paneDb">
+        <div class="admin-card">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">Подключение базы данных</div>
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;" id="dbEngineInfo">Движок: —</div>
+          <div class="field">
+            <label>PostgreSQL URL (Supabase / Neon / Render Postgres) — оставьте пустым для встроенного SQLite</label>
+            <input type="text" id="cfgDbUrl" placeholder="postgresql://user:password@host:5432/dbname?sslmode=require" />
+          </div>
+          <button class="send-btn" id="connectDbBtn" type="button">Проверить и подключить базу</button>
+        </div>
+
+        <div class="admin-card">
+          <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">Резервная копия (JSON)</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+            <a class="link-btn" href="/api/admin/backup" target="_blank" style="text-decoration:none;">⬇ Скачать бэкап JSON</a>
+            <input type="file" id="restoreFileInput" accept=".json,application/json" style="font-size:12px;" />
+            <button class="link-btn ok" id="restoreBackupBtn" type="button">⬆ Восстановить из JSON</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Вкладка 5: Оплаты -->
+      <div class="admin-pane" id="panePays">
+        <div id="adminPaymentsList"></div>
+      </div>
     </div>
   </div>
 
   <script>
     let authMode = "login";
     let pendingPayPlan = null;
+    let imageMode = false;
+    let adminCacheUsers = [];
 
     let state = {
       user: null,
       models: [],
+      imageModels: [],
+      defaultImageModel: "gpt-image-1",
+      imageQuota: { used: 0, limit: 3, unlimited: false },
       plans: [],
-      tbank: { phone: "" },
+      tbank: { phone: "", recipient: "", auto_approve: false },
       selectedModel: "deepseek-v4.1-flash",
       activeChatId: null,
       chats: [],
       notes: ["Заметки Fed ai", "Идеи по проекту"]
     };
 
-    function chatStorageKey() {
-      return "fed_ai_chats_" + (state.user?.email || "guest");
+    let toastTimer = null;
+    function showToast(msg, type = "") {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.className = "toast show " + type;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
     }
 
+    async function apiFetch(url, options = {}) {
+      const opts = { ...options };
+      if (opts.body && typeof opts.body !== "string") {
+        opts.headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+        opts.body = JSON.stringify(opts.body);
+      }
+      const res = await fetch(url, opts);
+      const raw = await res.text();
+      let data = {};
+      try { data = raw ? JSON.parse(raw) : {}; }
+      catch (_) { data = { error: `Сервер вернул некорректный ответ (HTTP ${res.status})` }; }
+      if (!res.ok) {
+        throw new Error(data.error || `Ошибка HTTP ${res.status}`);
+      }
+      return data;
+    }
+
+    function chatKey() { return "fed_ai_chats_v2_" + (state.user?.email || "guest"); }
     function saveChats() {
-      localStorage.setItem(chatStorageKey(), JSON.stringify({
+      localStorage.setItem(chatKey(), JSON.stringify({
         selectedModel: state.selectedModel,
         activeChatId: state.activeChatId,
         chats: state.chats,
         notes: state.notes
       }));
     }
-
     function loadChats() {
       try {
-        const raw = JSON.parse(localStorage.getItem(chatStorageKey()) || "{}");
+        const raw = JSON.parse(localStorage.getItem(chatKey()) || "{}");
         state.chats = Array.isArray(raw.chats) ? raw.chats : [];
         if (Array.isArray(raw.notes) && raw.notes.length) state.notes = raw.notes;
         if (raw.selectedModel) state.selectedModel = raw.selectedModel;
         state.activeChatId = raw.activeChatId || null;
-      } catch (_) {
-        state.chats = [];
-      }
+      } catch (_) { state.chats = []; }
     }
 
+    /* Авторизация */
     function setAuthMode(mode) {
       authMode = mode;
       document.getElementById("tabLogin").classList.toggle("active", mode === "login");
@@ -957,65 +996,64 @@
     }
 
     async function submitAuth() {
-      const email = document.getElementById("authEmail").value.trim();
-      const password = document.getElementById("authPass").value;
-      const errEl = document.getElementById("authErr");
-      errEl.textContent = "";
-
-      const url = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+      const btn = document.getElementById("authSubmitBtn");
+      const err = document.getElementById("authErr");
+      err.textContent = "";
+      btn.disabled = true;
       try {
-        const res = await fetch(url, {
+        await apiFetch(authMode === "login" ? "/api/auth/login" : "/api/auth/register", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email, password })
+          body: {
+            email: document.getElementById("authEmail").value.trim(),
+            password: document.getElementById("authPass").value
+          }
         });
-        const data = await res.json();
-        if (!res.ok) {
-          errEl.textContent = data.error || "Ошибка авторизации";
-          return;
-        }
         await bootstrap();
       } catch (e) {
-        errEl.textContent = "Ошибка сети: " + e.message;
+        err.textContent = e.message;
+      } finally {
+        btn.disabled = false;
       }
     }
 
     async function logout() {
-      await fetch("/api/auth/logout", { method: "POST" });
+      await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
       state.user = null;
       document.getElementById("appRoot").classList.remove("show");
       document.getElementById("authScreen").classList.add("show");
     }
 
     async function bootstrap() {
-      const res = await fetch("/api/bootstrap");
-      const data = await res.json();
+      try {
+        const data = await apiFetch("/api/bootstrap");
+        if (!data.authenticated) {
+          document.getElementById("appRoot").classList.remove("show");
+          document.getElementById("authScreen").classList.add("show");
+          return;
+        }
+        state.user = data.user;
+        state.models = data.models || [];
+        state.imageModels = data.image_models || [];
+        state.defaultImageModel = data.default_image_model || "gpt-image-1";
+        state.imageQuota = data.image_quota || state.imageQuota;
+        state.plans = data.plans || [];
+        state.tbank = data.tbank || state.tbank;
 
-      if (!data.authenticated) {
-        document.getElementById("appRoot").classList.remove("show");
-        document.getElementById("authScreen").classList.add("show");
-        return;
+        loadChats();
+        const allowed = state.models.filter(m => m.allowed);
+        if (!allowed.some(m => m.id === state.selectedModel)) {
+          state.selectedModel = allowed[0]?.id || state.models[0]?.id || "deepseek-v4.1-flash";
+        }
+        if (!state.activeChatId || !state.chats.some(c => c.id === state.activeChatId)) {
+          startNewChat(false);
+        }
+
+        document.getElementById("authScreen").classList.remove("show");
+        document.getElementById("appRoot").classList.add("show");
+        renderAll();
+      } catch (e) {
+        showToast(e.message, "err");
       }
-
-      state.user = data.user;
-      state.models = data.models || [];
-      state.plans = data.plans || [];
-      state.tbank = data.tbank || { phone: "" };
-
-      loadChats();
-
-      const allowed = state.models.filter(m => m.allowed);
-      if (!allowed.some(m => m.id === state.selectedModel)) {
-        state.selectedModel = allowed[0]?.id || state.models[0]?.id || "deepseek-v4.1-flash";
-      }
-
-      if (!state.activeChatId || !state.chats.some(c => c.id === state.activeChatId)) {
-        startNewChat(false);
-      }
-
-      document.getElementById("authScreen").classList.remove("show");
-      document.getElementById("appRoot").classList.add("show");
-      renderAll();
     }
 
     function startNewChat(shouldSave = true) {
@@ -1035,35 +1073,62 @@
       }
     }
 
-    function onModelChange(modelId) {
-      state.selectedModel = modelId;
-      // При выборе новой модели обязательно создаётся и открывается новый чат
-      startNewChat(true);
-    }
-
-    function selectChat(chatId) {
-      const c = state.chats.find(x => x.id === chatId);
-      if (!c) return;
-      state.activeChatId = c.id;
-      if (c.model) state.selectedModel = c.model;
-      saveChats();
-      renderAll();
-      toggleSidebar(false);
-    }
-
-    function getActiveChat() {
-      return state.chats.find(c => c.id === state.activeChatId) || null;
-    }
-
+    function getActiveChat() { return state.chats.find(c => c.id === state.activeChatId) || null; }
     function currentModelMeta() {
       return state.models.find(m => m.id === state.selectedModel) || {
-        id: state.selectedModel,
-        label: state.selectedModel,
-        allowed: true,
-        used_tokens: 0,
-        quota_tokens: 50000,
-        unlimited: false
+        id: state.selectedModel, label: state.selectedModel, allowed: true, used_tokens: 0, quota_tokens: 60000, unlimited: false
       };
+    }
+
+    function setImageMode(on) {
+      imageMode = on;
+      document.getElementById("toggleImgModeBtn").classList.toggle("active", on);
+      document.getElementById("imgControls").classList.toggle("show", on);
+      document.getElementById("promptInput").placeholder = on
+        ? "Опишите картинку, которую нужно сгенерировать..."
+        : 'Введите "@", чтобы увидеть больше инструментов';
+      document.getElementById("sendBtn").textContent = on ? "Создать картинку" : "Отправить";
+    }
+
+    function renderMessageContent(container, text, imageUrl) {
+      // Безопасный рендер текста + встроенных Markdown-картинок
+      const mdRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+|data:image\/[^\s)]+)\)/g;
+      let lastIdx = 0;
+      let match;
+      const foundImgs = [];
+      if (imageUrl) foundImgs.push(imageUrl);
+
+      const str = String(text || "");
+      while ((match = mdRegex.exec(str)) !== null) {
+        if (match.index > lastIdx) {
+          container.appendChild(document.createTextNode(str.slice(lastIdx, match.index)));
+        }
+        if (!foundImgs.includes(match[2])) foundImgs.push(match[2]);
+        lastIdx = match.index + match[0].length;
+      }
+      if (lastIdx < str.length) {
+        container.appendChild(document.createTextNode(str.slice(lastIdx)));
+      }
+
+      foundImgs.forEach(src => {
+        const wrap = document.createElement("div");
+        wrap.className = "gen-img-wrap";
+        const img = document.createElement("img");
+        img.className = "gen-img";
+        img.src = src;
+        img.alt = "Сгенерированное изображение";
+        img.onclick = () => window.open(src, "_blank");
+        const dl = document.createElement("a");
+        dl.className = "link-btn";
+        dl.href = src;
+        dl.download = "fed_ai_image.png";
+        dl.target = "_blank";
+        dl.style.textDecoration = "none";
+        dl.textContent = "⬇ Скачать картинку";
+        wrap.appendChild(img);
+        wrap.appendChild(dl);
+        container.appendChild(wrap);
+      });
     }
 
     function renderAll() {
@@ -1073,29 +1138,27 @@
       const namePart = u.email.split("@")[0];
       const letter = (namePart[0] || "W").toUpperCase();
       document.getElementById("userAvatar").textContent = letter;
-      document.getElementById("topAvatar").textContent = letter;
+      document.getElementById("topAvatarBtn").textContent = letter;
       document.getElementById("userEmailLabel").textContent = u.email;
       document.getElementById("heroTitle").textContent = `Привет, ${namePart}! Что вас интересует?`;
 
       const badge = document.getElementById("sidebarPlanBadge");
       badge.textContent = u.plan.toUpperCase();
       badge.classList.toggle("admin", u.plan === "admin");
-
       document.getElementById("adminPanelBtn").classList.toggle("show", Boolean(u.is_admin));
 
-      // Селектор моделей с группировкой
-      const select = document.getElementById("modelSelect");
-      select.innerHTML = "";
+      // Селектор текстовых моделей
+      const sel = document.getElementById("modelSelect");
+      sel.innerHTML = "";
       const groups = {};
       state.models.forEach(m => {
         const g = m.group || "Модели";
         if (!groups[g]) groups[g] = [];
         groups[g].push(m);
       });
-
-      Object.entries(groups).forEach(([groupName, items]) => {
+      Object.entries(groups).forEach(([gName, items]) => {
         const og = document.createElement("optgroup");
-        og.label = groupName;
+        og.label = gName;
         items.forEach(m => {
           const opt = document.createElement("option");
           opt.value = m.id;
@@ -1104,10 +1167,25 @@
           if (m.id === state.selectedModel && m.allowed) opt.selected = true;
           og.appendChild(opt);
         });
-        select.appendChild(og);
+        sel.appendChild(og);
       });
 
-      // Квота текущей модели
+      // Селектор image-моделей
+      const imgSel = document.getElementById("imgModelSelect");
+      const prevImg = imgSel.value || state.defaultImageModel;
+      imgSel.innerHTML = "";
+      state.imageModels.forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.label;
+        if (m.id === prevImg) opt.selected = true;
+        imgSel.appendChild(opt);
+      });
+      document.getElementById("imgQuotaLabel").textContent = state.imageQuota.unlimited
+        ? "Безлимит (Admin)"
+        : `Картинок сегодня: ${state.imageQuota.used}/${state.imageQuota.limit}`;
+
+      // Статус квоты
       const meta = currentModelMeta();
       const limitBar = document.getElementById("limitBar");
       const limitText = document.getElementById("limitText");
@@ -1115,25 +1193,23 @@
 
       if (meta.unlimited) {
         limitBar.classList.remove("exhausted");
-        limitText.textContent = `${meta.label} • Статус ADMIN (без ограничений)`;
+        limitText.textContent = `${meta.label} • Статус ADMIN (безлимит)`;
       } else {
         const pct = Math.min(100, Math.round((meta.used_tokens / Math.max(1, meta.quota_tokens)) * 100));
         exhausted = meta.used_tokens >= meta.quota_tokens;
         limitBar.classList.toggle("exhausted", exhausted);
         limitText.textContent = exhausted
           ? `Квота исчерпана (${meta.used_tokens.toLocaleString()} / ${meta.quota_tokens.toLocaleString()} ток.)`
-          : `${meta.label}: использовано ${pct}% квоты (${meta.used_tokens.toLocaleString()} / ${meta.quota_tokens.toLocaleString()} ток.)`;
+          : `${meta.label}: ${pct}% (${meta.used_tokens.toLocaleString()} / ${meta.quota_tokens.toLocaleString()} ток.)`;
       }
-
-      document.getElementById("sendBtn").disabled = exhausted || !meta.allowed;
+      document.getElementById("sendBtn").disabled = (!imageMode && (exhausted || !meta.allowed));
 
       // Сообщения
       const chat = getActiveChat();
       const hero = document.getElementById("heroBlock");
       const list = document.getElementById("messagesList");
       list.innerHTML = "";
-
-      if (!chat || chat.messages.length === 0) {
+      if (!chat || !chat.messages.length) {
         hero.style.display = "block";
       } else {
         hero.style.display = "none";
@@ -1146,13 +1222,11 @@
             head.textContent = m.modelLabel || chat.modelLabel || state.selectedModel;
             div.appendChild(head);
           }
-          const span = document.createElement("span");
-          span.textContent = m.content;
-          div.appendChild(span);
+          renderMessageContent(div, m.content, m.image_url);
           list.appendChild(div);
         });
-        const contentArea = document.getElementById("contentArea");
-        contentArea.scrollTop = contentArea.scrollHeight;
+        const ca = document.getElementById("contentArea");
+        ca.scrollTop = ca.scrollHeight;
       }
 
       // История чатов
@@ -1161,11 +1235,21 @@
       state.chats.forEach(c => {
         const row = document.createElement("div");
         row.className = `chat-row ${c.id === state.activeChatId ? "active" : ""}`;
-        row.onclick = () => selectChat(c.id);
-        row.innerHTML = `
-          <div class="chat-row-title">${esc(c.title)}</div>
-          <div class="chat-row-sub">${esc(c.modelLabel || c.model || "")}</div>
-        `;
+        row.addEventListener("click", () => {
+          state.activeChatId = c.id;
+          if (c.model) state.selectedModel = c.model;
+          saveChats();
+          renderAll();
+          toggleSidebar(false);
+        });
+        const t = document.createElement("div");
+        t.className = "chat-row-title";
+        t.textContent = c.title;
+        const s = document.createElement("div");
+        s.className = "chat-row-sub";
+        s.textContent = c.modelLabel || c.model || "";
+        row.appendChild(t);
+        row.appendChild(s);
         hist.appendChild(row);
       });
 
@@ -1176,11 +1260,11 @@
         const chip = document.createElement("div");
         chip.className = "note-chip";
         chip.textContent = "📓 " + n;
-        chip.onclick = () => {
+        chip.addEventListener("click", () => {
           const inp = document.getElementById("promptInput");
           inp.value = `Блокнот «${n}»: `;
           inp.focus();
-        };
+        });
         notesEl.appendChild(chip);
       });
     }
@@ -1191,84 +1275,64 @@
       if (!text) return;
 
       let chat = getActiveChat();
-      if (!chat) {
-        startNewChat(false);
-        chat = getActiveChat();
-      }
-      if (chat.messages.length === 0) {
-        chat.title = text.slice(0, 38);
-      }
+      if (!chat) { startNewChat(false); chat = getActiveChat(); }
+      if (!chat.messages.length) chat.title = text.slice(0, 38);
 
-      chat.messages.push({ role: "user", content: text });
+      chat.messages.push({ role: "user", content: imageMode ? `🎨 ${text}` : text });
       inp.value = "";
-      inp.style.height = "44px";
+      inp.style.height = "42px";
       saveChats();
       renderAll();
 
       const btn = document.getElementById("sendBtn");
       btn.disabled = true;
+      const oldText = btn.textContent;
+      btn.textContent = imageMode ? "Рисую..." : "Думаю...";
 
       try {
-        const res = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: state.selectedModel,
-            messages: chat.messages.map(m => ({ role: m.role, content: m.content }))
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          chat.messages.push({
-            role: "assistant",
-            modelLabel: currentModelMeta().label,
-            content: "Ошибка: " + (data.error || "Не удалось получить ответ")
+        if (imageMode) {
+          const modelId = document.getElementById("imgModelSelect").value || state.defaultImageModel;
+          const size = document.getElementById("imgSizeSelect").value || "1024x1024";
+          const data = await apiFetch("/api/generate-image", {
+            method: "POST",
+            body: { prompt: text, model: modelId, size }
           });
+          chat.messages.push({
+            role: "assistant",
+            modelLabel: `🎨 ${data.model}`,
+            content: `Готово (${size}):`,
+            image_url: data.image_url
+          });
+          if (!data.unlimited) state.imageQuota.used = data.used;
         } else {
+          const data = await apiFetch("/api/chat", {
+            method: "POST",
+            body: {
+              model: state.selectedModel,
+              messages: chat.messages.map(m => ({ role: m.role, content: m.content }))
+            }
+          });
           chat.messages.push({
             role: "assistant",
             modelLabel: currentModelMeta().label,
-            content: data.reply
+            content: data.reply,
+            image_url: data.image_url || null
           });
           const mObj = state.models.find(m => m.id === state.selectedModel);
-          if (mObj && !data.unlimited) {
-            mObj.used_tokens = data.used_tokens;
-          }
+          if (mObj && !data.unlimited) mObj.used_tokens = data.used_tokens;
         }
       } catch (e) {
         chat.messages.push({
           role: "assistant",
-          modelLabel: currentModelMeta().label,
-          content: "Ошибка сети: " + e.message
+          modelLabel: imageMode ? "🎨 Генерация" : currentModelMeta().label,
+          content: "Ошибка: " + e.message
         });
+      } finally {
+        btn.textContent = oldText;
+        btn.disabled = false;
+        saveChats();
+        renderAll();
       }
-
-      saveChats();
-      renderAll();
-    }
-
-    function handlePromptInput(el) {
-      el.style.height = "44px";
-      el.style.height = Math.min(el.scrollHeight, 160) + "px";
-      document.getElementById("atMenu").classList.toggle("show", el.value.includes("@"));
-    }
-
-    function handleKeyDown(e) {
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        sendMessage();
-      }
-    }
-
-    function insertAt(prefix) {
-      const inp = document.getElementById("promptInput");
-      if (prefix === "@") {
-        if (!inp.value.includes("@")) inp.value += "@";
-      } else {
-        inp.value = inp.value.replace(/@[^\s]*$/, "") + prefix;
-      }
-      inp.focus();
-      document.getElementById("atMenu").classList.remove("show");
     }
 
     function toggleSidebar(open) {
@@ -1276,57 +1340,86 @@
       document.getElementById("backdrop").classList.toggle("show", open);
     }
 
-    function setSection(sec, btn) {
-      document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
-      if (btn) btn.classList.add("active");
-    }
-
-    function addNote() {
-      const name = prompt("Название нового блокнота:");
-      if (!name || !name.trim()) return;
-      state.notes.unshift(name.trim());
-      saveChats();
-      renderAll();
-    }
-
-    /* Тарифы, квоты и оплата Т-Банк */
+    /* Тарифы и Т-Банк */
     function openPlansModal() {
       const grid = document.getElementById("plansGrid");
       grid.innerHTML = "";
-
       state.plans.forEach(p => {
         const isCurrent = p.id === state.user.plan;
         const card = document.createElement("div");
         card.className = `plan-card ${isCurrent ? "current" : ""}`;
-        let btnLabel = isCurrent ? "Активен" : (p.price_rub > 0 ? `Оплатить ${p.price_label}` : "Выбрать");
-        card.innerHTML = `
-          <div>
-            <div style="font-weight:800;font-size:17px;">${esc(p.name)}</div>
-            <div class="plan-price">${esc(p.price_label)}</div>
-            <p style="font-size:12.5px;color:var(--muted);margin:6px 0 0;line-height:1.4;">${esc(p.description)}</p>
-          </div>
-          <button class="plan-btn" ${isCurrent ? "disabled" : ""} onclick="selectPlanForPayment('${p.id}')">${btnLabel}</button>
+
+        const top = document.createElement("div");
+        top.innerHTML = `
+          <div style="font-weight:800;font-size:16px;"></div>
+          <div class="plan-price"></div>
+          <p style="font-size:12px;color:var(--muted);margin:6px 0 0;line-height:1.4;"></p>
         `;
+        top.children[0].textContent = p.name;
+        top.children[1].textContent = p.price_label;
+        top.children[2].textContent = `${p.description} (Картинок: ${p.id === "admin" ? "безлимит" : p.image_limit + "/день"})`;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "plan-btn";
+        btn.disabled = isCurrent;
+        btn.textContent = isCurrent ? "Активен" : (p.price_rub > 0 ? `Оплатить ${p.price_label}` : "Выбрать");
+        btn.addEventListener("click", () => handleSelectPlan(p));
+
+        card.appendChild(top);
+        card.appendChild(btn);
         grid.appendChild(card);
       });
 
-      const breakdown = document.getElementById("usageBreakdown");
-      breakdown.innerHTML = "";
+      const br = document.getElementById("usageBreakdown");
+      br.innerHTML = "";
       state.models.filter(m => m.allowed).forEach(m => {
         const pct = m.unlimited ? 0 : Math.min(100, Math.round((m.used_tokens / Math.max(1, m.quota_tokens)) * 100));
         const row = document.createElement("div");
         row.className = "quota-row";
-        row.innerHTML = `
-          <div style="display:flex;justify-content:space-between;">
-            <b>${esc(m.label)}</b>
-            <span>${m.unlimited ? "Безлимит (Admin)" : `${m.used_tokens.toLocaleString()} / ${m.quota_tokens.toLocaleString()} ток. (${pct}%)`}</span>
-          </div>
-          <div class="bar-bg"><div class="bar-fill" style="width:${m.unlimited ? 100 : pct}%"></div></div>
-        `;
-        breakdown.appendChild(row);
+        const line = document.createElement("div");
+        line.style.cssText = "display:flex;justify-content:space-between;gap:8px;";
+        const b = document.createElement("b");
+        b.textContent = m.label;
+        const sp = document.createElement("span");
+        sp.textContent = m.unlimited ? "Безлимит" : `${m.used_tokens.toLocaleString()} / ${m.quota_tokens.toLocaleString()} (${pct}%)`;
+        line.appendChild(b);
+        line.appendChild(sp);
+        const bg = document.createElement("div");
+        bg.className = "bar-bg";
+        const fill = document.createElement("div");
+        fill.className = "bar-fill";
+        fill.style.width = `${m.unlimited ? 100 : pct}%`;
+        bg.appendChild(fill);
+        row.appendChild(line);
+        row.appendChild(bg);
+        br.appendChild(row);
       });
 
       document.getElementById("plansModal").classList.add("open");
+    }
+
+    async function handleSelectPlan(plan) {
+      if (plan.id === "admin") {
+        await adminUpdateUser(state.user.email, "admin", true);
+        closePlansModal();
+        return;
+      }
+      if (plan.id === "basic") {
+        try {
+          const data = await apiFetch("/api/pay/tbank", { method: "POST", body: { plan: "basic" } });
+          showToast(data.message, "ok");
+          closePlansModal();
+          await bootstrap();
+        } catch (e) { showToast(e.message, "err"); }
+        return;
+      }
+      pendingPayPlan = plan.id;
+      document.getElementById("tbankTitle").textContent = `Оплата тарифа ${plan.name} (${plan.price_label}) через Т-Банк`;
+      document.getElementById("tbankRecipientText").textContent = state.tbank.recipient || "Т-Банк";
+      document.getElementById("tbankUserEmail").textContent = state.user.email;
+      document.getElementById("tbankPhoneText").textContent = state.tbank.phone || "Укажите номер в админке";
+      document.getElementById("tbankBox").style.display = "block";
     }
 
     function closePlansModal() {
@@ -1334,123 +1427,428 @@
       document.getElementById("tbankBox").style.display = "none";
     }
 
-    function selectPlanForPayment(planId) {
-      if (planId === "basic" || planId === "admin") {
-        if (state.user.is_admin) {
-          adminSetSelfPlan(planId);
-          closePlansModal();
-        }
-        return;
-      }
-      pendingPayPlan = planId;
-      const plan = state.plans.find(x => x.id === planId);
-      document.getElementById("tbankTitle").textContent = `Оплата тарифа ${plan.name} (${plan.price_label}) через Т-Банк`;
-      document.getElementById("tbankUserEmail").textContent = state.user.email;
-      document.getElementById("tbankPhoneText").textContent = state.tbank.phone || "+7 (999) 000-00-00";
-      document.getElementById("tbankBox").style.display = "block";
-    }
-
-    function copyTbankPhone() {
-      const phone = document.getElementById("tbankPhoneText").textContent;
-      navigator.clipboard?.writeText(phone);
-      alert("Номер телефона скопирован: " + phone);
-    }
-
-    async function confirmTbankPayment() {
-      if (!pendingPayPlan) return;
-      const res = await fetch("/api/pay/tbank", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ plan: pendingPayPlan })
-      });
-      const data = await res.json();
-      if (res.ok) {
-        closePlansModal();
-        await bootstrap();
-        alert("Тариф успешно активирован!");
-      } else {
-        alert(data.error || "Ошибка оплаты");
-      }
-    }
-
     /* Админ-панель */
     async function openAdminModal() {
-      const res = await fetch("/api/admin/state");
-      if (!res.ok) return;
-      const data = await res.json();
-
-      const usersEl = document.getElementById("adminUsersList");
-      usersEl.innerHTML = "";
-      data.users.forEach(u => {
-        const row = document.createElement("div");
-        row.className = "admin-user-row";
-        row.innerHTML = `
-          <div>
-            <b>${esc(u.email)}</b> ${u.is_admin ? '<span class="plan-pill admin">OWNER</span>' : ""}
-            <div style="font-size:12px;color:var(--muted);">Текущий статус: <b>${esc(u.plan.toUpperCase())}</b></div>
-          </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="link-btn" onclick="adminChangeUserPlan('${esc(u.email)}','basic')">Basic</button>
-            <button class="link-btn" onclick="adminChangeUserPlan('${esc(u.email)}','plus')">Plus</button>
-            <button class="link-btn" onclick="adminChangeUserPlan('${esc(u.email)}','pro')">Pro</button>
-            ${u.is_admin ? `<button class="link-btn" style="background:#111;color:#fff;" onclick="adminChangeUserPlan('${esc(u.email)}','admin')">Admin</button>` : ""}
-          </div>
-        `;
-        usersEl.appendChild(row);
-      });
-
-      const payEl = document.getElementById("adminPaymentsList");
-      if (!data.payments.length) {
-        payEl.textContent = "Оплат пока нет.";
-      } else {
-        payEl.innerHTML = data.payments.map(p =>
-          `<div>• <b>${esc(p.email)}</b> — ${esc(p.plan.toUpperCase())} (${p.amount_rub} ₽) • ${esc(p.status)}</div>`
-        ).join("");
-      }
-
       document.getElementById("adminModal").classList.add("open");
+      await loadAdminState();
     }
 
     function closeAdminModal() {
       document.getElementById("adminModal").classList.remove("open");
     }
 
-    async function adminSetSelfPlan(plan) {
-      await adminChangeUserPlan(state.user.email, plan);
+    async function loadAdminState() {
+      try {
+        const data = await apiFetch("/api/admin/state");
+        adminCacheUsers = data.users || [];
+
+        const s = data.settings || {};
+        document.getElementById("apiStatusLine").textContent = `Шлюз: ${data.cache_info?.status || "—"}`;
+        document.getElementById("cfgApiBaseUrl").value = s.api_base_url || "";
+        document.getElementById("cfgApiKey").value = "";
+        document.getElementById("cfgApiKeyMasked").textContent = s.api_key_masked || "не задан";
+        document.getElementById("cfgImageModel").value = s.image_model || "gpt-image-1";
+        document.getElementById("cfgTbankPhone").value = s.tbank_phone || "";
+        document.getElementById("cfgTbankRecipient").value = s.tbank_recipient || "";
+        document.getElementById("cfgAutoApprove").checked = s.auto_approve_payments === "1";
+
+        document.getElementById("cfgPricePlus").value = s.price_plus || 100;
+        document.getElementById("cfgPricePro").value = s.price_pro || 250;
+        document.getElementById("cfgQBasicStd").value = s.quota_basic_standard || 60000;
+        document.getElementById("cfgQBasicRes").value = s.quota_basic_restricted || 8000;
+        document.getElementById("cfgQPlusStd").value = s.quota_plus_standard || 180000;
+        document.getElementById("cfgQPlusOpus").value = s.quota_plus_opus || 120000;
+        document.getElementById("cfgQPlusAstra").value = s.quota_plus_astra || 22000;
+        document.getElementById("cfgQPlusCarbon").value = s.quota_plus_carbon || 25000;
+        document.getElementById("cfgQProStd").value = s.quota_pro_standard || 600000;
+        document.getElementById("cfgQProFable").value = s.quota_pro_fable || 45000;
+        document.getElementById("cfgImgBasic").value = s.img_limit_basic || 3;
+        document.getElementById("cfgImgPlus").value = s.img_limit_plus || 20;
+        document.getElementById("cfgImgPro").value = s.img_limit_pro || 80;
+
+        document.getElementById("dbEngineInfo").textContent =
+          `Активная БД: ${(data.db_info?.engine || "sqlite").toUpperCase()} (${data.db_info?.connected_url_masked || ""})`;
+
+        renderAdminUsers();
+        renderAdminPayments(data.payments || []);
+      } catch (e) {
+        showToast(e.message, "err");
+      }
     }
 
-    async function adminChangeUserPlan(email, plan) {
-      const res = await fetch("/api/admin/set-plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, plan })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        alert(data.error || "Ошибка");
+    function renderAdminUsers() {
+      const q = (document.getElementById("userSearchInput").value || "").trim().toLowerCase();
+      const box = document.getElementById("adminUsersList");
+      box.innerHTML = "";
+
+      adminCacheUsers
+        .filter(u => !q || u.email.toLowerCase().includes(q))
+        .forEach(u => {
+          const row = document.createElement("div");
+          row.className = "admin-user-row";
+
+          const left = document.createElement("div");
+          const emailB = document.createElement("b");
+          emailB.textContent = u.email;
+          left.appendChild(emailB);
+
+          if (u.is_owner) {
+            const p = document.createElement("span");
+            p.className = "plan-pill admin";
+            p.style.marginLeft = "6px";
+            p.textContent = "OWNER";
+            left.appendChild(p);
+          } else if (u.is_admin) {
+            const p = document.createElement("span");
+            p.className = "plan-pill admin";
+            p.style.marginLeft = "6px";
+            p.textContent = "ADMIN";
+            left.appendChild(p);
+          }
+
+          const sub = document.createElement("div");
+          sub.style.cssText = "font-size:12px;color:var(--muted);margin-top:2px;";
+          sub.textContent = `Тариф: ${u.plan.toUpperCase()}`;
+          left.appendChild(sub);
+
+          const actions = document.createElement("div");
+          actions.style.cssText = "display:flex;flex-wrap:wrap;gap:5px;";
+
+          ["basic", "plus", "pro", "admin"].forEach(pl => {
+            if (pl === "admin" && !u.is_admin && !u.is_owner) return;
+            const b = document.createElement("button");
+            b.type = "button";
+            b.className = "link-btn" + (u.plan === pl ? " active" : "");
+            b.textContent = pl.toUpperCase();
+            b.addEventListener("click", () => adminUpdateUser(u.email, pl, null));
+            actions.appendChild(b);
+          });
+
+          if (!u.is_owner) {
+            const admBtn = document.createElement("button");
+            admBtn.type = "button";
+            admBtn.className = "link-btn " + (u.is_admin ? "danger" : "ok");
+            admBtn.textContent = u.is_admin ? "Снять Админа" : "Дать Админа";
+            admBtn.addEventListener("click", () => adminUpdateUser(u.email, u.is_admin ? "pro" : "admin", !u.is_admin));
+            actions.appendChild(admBtn);
+          }
+
+          const rstBtn = document.createElement("button");
+          rstBtn.type = "button";
+          rstBtn.className = "link-btn";
+          rstBtn.textContent = "Сброс квоты";
+          rstBtn.addEventListener("click", () => adminResetUserUsage(u.email));
+          actions.appendChild(rstBtn);
+
+          if (!u.is_owner && u.email.toLowerCase() !== state.user.email.toLowerCase()) {
+            const delBtn = document.createElement("button");
+            delBtn.type = "button";
+            delBtn.className = "link-btn danger";
+            delBtn.textContent = "Удалить";
+            delBtn.addEventListener("click", async () => {
+              if (!confirm(`Удалить пользователя ${u.email}?`)) return;
+              try {
+                const res = await apiFetch("/api/admin/delete-user", { method: "POST", body: { email: u.email } });
+                showToast(res.message, "ok");
+                await loadAdminState();
+              } catch (e) { showToast(e.message, "err"); }
+            });
+            actions.appendChild(delBtn);
+          }
+
+          row.appendChild(left);
+          row.appendChild(actions);
+          box.appendChild(row);
+        });
+    }
+
+    function renderAdminPayments(payments) {
+      const box = document.getElementById("adminPaymentsList");
+      box.innerHTML = "";
+      if (!payments.length) {
+        box.textContent = "Заявок на оплату пока нет.";
         return;
       }
-      await bootstrap();
-      if (document.getElementById("adminModal").classList.contains("open")) {
-        await openAdminModal();
+      payments.forEach(p => {
+        const row = document.createElement("div");
+        row.className = "admin-user-row";
+        const info = document.createElement("div");
+        info.innerHTML = `<b></b> — <span></span>`;
+        info.querySelector("b").textContent = p.email;
+        info.querySelector("span").textContent = `${p.plan.toUpperCase()} (${p.amount_rub} ₽) • ${p.status.toUpperCase()}` + (p.comment ? ` • «${p.comment}»` : "");
+        row.appendChild(info);
+
+        if (p.status === "pending") {
+          const btns = document.createElement("div");
+          btns.style.cssText = "display:flex;gap:6px;";
+          const okB = document.createElement("button");
+          okB.type = "button";
+          okB.className = "link-btn ok";
+          okB.textContent = "Подтвердить";
+          okB.addEventListener("click", () => handlePaymentAction(p.id, "approve"));
+          const noB = document.createElement("button");
+          noB.type = "button";
+          noB.className = "link-btn danger";
+          noB.textContent = "Отклонить";
+          noB.addEventListener("click", () => handlePaymentAction(p.id, "reject"));
+          btns.appendChild(okB);
+          btns.appendChild(noB);
+          row.appendChild(btns);
+        }
+        box.appendChild(row);
+      });
+    }
+
+    async function handlePaymentAction(paymentId, action) {
+      try {
+        const res = await apiFetch("/api/admin/payment-action", { method: "POST", body: { payment_id: paymentId, action } });
+        showToast(res.message, "ok");
+        await loadAdminState();
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+    }
+
+    async function adminUpdateUser(email, plan, isAdmin) {
+      try {
+        const body = { email, plan };
+        if (isAdmin !== null) body.is_admin = isAdmin;
+        const res = await apiFetch("/api/admin/set-user", { method: "POST", body });
+        showToast(res.message, "ok");
+        await bootstrap();
+        if (document.getElementById("adminModal").classList.contains("open")) {
+          await loadAdminState();
+        }
+      } catch (e) {
+        showToast(e.message, "err");
       }
     }
 
-    async function adminResetUsage() {
-      await fetch("/api/admin/reset-usage", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: state.user.email })
-      });
-      await bootstrap();
-      alert("Расход токенов сброшен.");
+    async function adminResetUserUsage(email) {
+      try {
+        const res = await apiFetch("/api/admin/reset-usage", { method: "POST", body: { email } });
+        showToast(res.message, "ok");
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
     }
 
-    function esc(s) {
-      return String(s).replace(/[&<>"']/g, c => ({
-        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-      }[c]));
-    }
+    /* Привязка всех событий после загрузки DOM */
+    document.getElementById("tabLogin").addEventListener("click", () => setAuthMode("login"));
+    document.getElementById("tabReg").addEventListener("click", () => setAuthMode("register"));
+    document.getElementById("authSubmitBtn").addEventListener("click", submitAuth);
+    document.getElementById("authPass").addEventListener("keydown", e => { if (e.key === "Enter") submitAuth(); });
+
+    document.getElementById("backdrop").addEventListener("click", () => toggleSidebar(false));
+    document.getElementById("openSidebarBtn").addEventListener("click", () => toggleSidebar(true));
+    document.getElementById("closeSidebarBtn").addEventListener("click", () => toggleSidebar(false));
+    document.getElementById("sbNewChatBtn").addEventListener("click", () => { startNewChat(true); toggleSidebar(false); });
+    document.getElementById("topNewChatBtn").addEventListener("click", () => startNewChat(true));
+    document.getElementById("logoutBtn").addEventListener("click", logout);
+
+    document.getElementById("modelSelect").addEventListener("change", e => {
+      state.selectedModel = e.target.value;
+      startNewChat(true);
+    });
+
+    document.getElementById("addNoteBtn").addEventListener("click", () => {
+      const n = prompt("Название блокнота:");
+      if (!n || !n.trim()) return;
+      state.notes.unshift(n.trim());
+      saveChats();
+      renderAll();
+    });
+
+    document.querySelectorAll(".nav-item").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".nav-item").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+      });
+    });
+
+    document.getElementById("openPlansProfileBtn").addEventListener("click", openPlansModal);
+    document.getElementById("openPlansIconBtn").addEventListener("click", openPlansModal);
+    document.getElementById("topAvatarBtn").addEventListener("click", openPlansModal);
+    document.getElementById("watchUsageBtn").addEventListener("click", openPlansModal);
+    document.getElementById("closePlansBtn").addEventListener("click", closePlansModal);
+    document.getElementById("plansModal").addEventListener("click", e => { if (e.target.id === "plansModal") closePlansModal(); });
+
+    document.getElementById("copyPhoneBtn").addEventListener("click", () => {
+      const p = document.getElementById("tbankPhoneText").textContent;
+      navigator.clipboard?.writeText(p);
+      showToast("Номер скопирован: " + p, "ok");
+    });
+    document.getElementById("cancelPayBtn").addEventListener("click", () => {
+      document.getElementById("tbankBox").style.display = "none";
+    });
+    document.getElementById("confirmPayBtn").addEventListener("click", async () => {
+      if (!pendingPayPlan) return;
+      const btn = document.getElementById("confirmPayBtn");
+      btn.disabled = true;
+      try {
+        const data = await apiFetch("/api/pay/tbank", {
+          method: "POST",
+          body: { plan: pendingPayPlan, comment: document.getElementById("tbankCommentInput").value.trim() }
+        });
+        showToast(data.message, "ok");
+        closePlansModal();
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+      finally { btn.disabled = false; }
+    });
+
+    /* Композер и картинки */
+    const promptEl = document.getElementById("promptInput");
+    promptEl.addEventListener("input", () => {
+      promptEl.style.height = "42px";
+      promptEl.style.height = Math.min(promptEl.scrollHeight, 150) + "px";
+      document.getElementById("atMenu").classList.toggle("show", promptEl.value.includes("@"));
+    });
+    promptEl.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+    });
+    document.getElementById("plusAtBtn").addEventListener("click", () => {
+      if (!promptEl.value.includes("@")) promptEl.value += "@";
+      promptEl.focus();
+      document.getElementById("atMenu").classList.add("show");
+    });
+    document.querySelectorAll(".at-chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        const val = chip.dataset.at;
+        document.getElementById("atMenu").classList.remove("show");
+        if (val === "__IMG__") {
+          promptEl.value = promptEl.value.replace(/@[^\s]*$/, "");
+          setImageMode(true);
+        } else {
+          promptEl.value = promptEl.value.replace(/@[^\s]*$/, "") + val;
+        }
+        promptEl.focus();
+      });
+    });
+    document.getElementById("toggleImgModeBtn").addEventListener("click", () => setImageMode(!imageMode));
+    document.getElementById("sendBtn").addEventListener("click", sendMessage);
+
+    /* События админки */
+    document.getElementById("adminPanelBtn").addEventListener("click", openAdminModal);
+    document.getElementById("closeAdminBtn").addEventListener("click", closeAdminModal);
+    document.getElementById("adminModal").addEventListener("click", e => { if (e.target.id === "adminModal") closeAdminModal(); });
+
+    document.querySelectorAll(".admin-tab").forEach(tab => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".admin-tab").forEach(t => t.classList.remove("active"));
+        document.querySelectorAll(".admin-pane").forEach(p => p.classList.remove("active"));
+        tab.classList.add("active");
+        document.getElementById(tab.dataset.pane).classList.add("active");
+      });
+    });
+
+    document.querySelectorAll("[data-self-plan]").forEach(btn => {
+      btn.addEventListener("click", () => adminUpdateUser(state.user.email, btn.dataset.selfPlan, null));
+    });
+    document.getElementById("resetSelfUsageBtn").addEventListener("click", () => adminResetUserUsage(state.user.email));
+    document.getElementById("userSearchInput").addEventListener("input", renderAdminUsers);
+
+    document.getElementById("saveApiCfgBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("saveApiCfgBtn");
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/api/admin/settings", {
+          method: "POST",
+          body: {
+            api_base_url: document.getElementById("cfgApiBaseUrl").value.trim(),
+            api_key: document.getElementById("cfgApiKey").value.trim(),
+            image_model: document.getElementById("cfgImageModel").value.trim(),
+            tbank_phone: document.getElementById("cfgTbankPhone").value.trim(),
+            tbank_recipient: document.getElementById("cfgTbankRecipient").value.trim(),
+            auto_approve_payments: document.getElementById("cfgAutoApprove").checked
+          }
+        });
+        showToast(`${res.message} (${res.cache_status})`, "ok");
+        await loadAdminState();
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+      finally { btn.disabled = false; }
+    });
+
+    document.getElementById("refreshModelsBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("refreshModelsBtn");
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/api/admin/refresh-models", { method: "POST" });
+        showToast(`${res.status}`, "ok");
+        await loadAdminState();
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+      finally { btn.disabled = false; }
+    });
+
+    document.getElementById("createUserBtn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/admin/create-user", {
+          method: "POST",
+          body: {
+            email: document.getElementById("newUserEmail").value.trim(),
+            password: document.getElementById("newUserPass").value,
+            plan: document.getElementById("newUserPlan").value,
+            is_admin: document.getElementById("newUserAdmin").checked
+          }
+        });
+        document.getElementById("newUserEmail").value = "";
+        document.getElementById("newUserPass").value = "";
+        showToast(res.message, "ok");
+        await loadAdminState();
+      } catch (e) { showToast(e.message, "err"); }
+    });
+
+    document.getElementById("saveQuotasBtn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/admin/settings", {
+          method: "POST",
+          body: {
+            price_plus: document.getElementById("cfgPricePlus").value,
+            price_pro: document.getElementById("cfgPricePro").value,
+            quota_basic_standard: document.getElementById("cfgQBasicStd").value,
+            quota_basic_restricted: document.getElementById("cfgQBasicRes").value,
+            quota_plus_standard: document.getElementById("cfgQPlusStd").value,
+            quota_plus_opus: document.getElementById("cfgQPlusOpus").value,
+            quota_plus_astra: document.getElementById("cfgQPlusAstra").value,
+            quota_plus_carbon: document.getElementById("cfgQPlusCarbon").value,
+            quota_pro_standard: document.getElementById("cfgQProStd").value,
+            quota_pro_fable: document.getElementById("cfgQProFable").value,
+            img_limit_basic: document.getElementById("cfgImgBasic").value,
+            img_limit_plus: document.getElementById("cfgImgPlus").value,
+            img_limit_pro: document.getElementById("cfgImgPro").value
+          }
+        });
+        showToast(res.message, "ok");
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+    });
+
+    document.getElementById("connectDbBtn").addEventListener("click", async () => {
+      const btn = document.getElementById("connectDbBtn");
+      btn.disabled = true;
+      try {
+        const res = await apiFetch("/api/admin/database", {
+          method: "POST",
+          body: { database_url: document.getElementById("cfgDbUrl").value.trim() }
+        });
+        showToast(res.message, "ok");
+        await loadAdminState();
+        await bootstrap();
+      } catch (e) { showToast(e.message, "err"); }
+      finally { btn.disabled = false; }
+    });
+
+    document.getElementById("restoreBackupBtn").addEventListener("click", async () => {
+      const f = document.getElementById("restoreFileInput").files[0];
+      if (!f) { showToast("Выберите JSON-файл бэкапа", "err"); return; }
+      try {
+        const txt = await f.text();
+        const res = await apiFetch("/api/admin/restore", { method: "POST", body: JSON.parse(txt) });
+        showToast(res.message, "ok");
+        await loadAdminState();
+        await bootstrap();
+      } catch (e) { showToast("Ошибка восстановления: " + e.message, "err"); }
+    });
 
     bootstrap();
   </script>
