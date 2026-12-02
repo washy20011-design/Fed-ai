@@ -1,433 +1,650 @@
-import functools
 import json
-import math
 import os
-import re
-import secrets
 import sqlite3
-import time
-import threading
 import uuid
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from urllib.parse import urlsplit, urlencode
-from urllib import request as urllib_request, error as urllib_error
-
-from flask import Flask, g, jsonify, render_template, request, session
-from werkzeug.security import generate_password_hash, check_password_hash
+from datetime import datetime, timezone
+from functools import wraps
+from flask import Flask, jsonify, render_template, request, session
+import requests
+from werkzeug.security import check_password_hash, generate_password_hash
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
-app.config.update(MAX_CONTENT_LENGTH=256 * 1024, SESSION_COOKIE_HTTPONLY=True,
-                  SESSION_COOKIE_SAMESITE='Lax', SESSION_COOKIE_SECURE=os.environ.get('COOKIE_SECURE','0') == '1')
-DB_PATH = os.environ.get('DATABASE_PATH', str(Path(__file__).with_name('fed_ai.sqlite3')))
-BASE = os.environ.get('API_BASE_URL', 'https://api.gym-rat.online/v1').rstrip('/')
-API_KEY = os.environ.get('API_KEY', '').strip()
-API_FORMAT = os.environ.get('API_FORMAT', 'auto').lower()
-ADMIN_EMAIL = 'washy20011@gmail.com'
-PHONE = os.environ.get('TBANK_PHONE', '').strip()
-PAY_DETAILS = os.environ.get('TBANK_INSTRUCTIONS', 'Перевод через Т-Банк по номеру телефона. Укажите номер заявки в комментарии, если это возможно.').strip()
+app.secret_key = os.environ.get("SECRET_KEY", "fed-ai-super-secret-key-2026-washy")
+
+# Настройки шлюза и администратора
+BASE_URL = (os.environ.get("API_BASE_URL") or "https://api.gym-rat.online/v1").rstrip("/")
+API_KEY = (os.environ.get("API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
+TBANK_PHONE = os.environ.get("TBANK_PHONE", "+7 (999) 000-00-00")
+
+ADMIN_EMAIL = "washy20011@gmail.com"
+ADMIN_DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "1z2x3c4v5b6n7M$")
+
+DB_PATH = os.environ.get("DB_PATH", "/tmp/fed_ai.db")
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db():
+    conn = get_db()
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            id TEXT PRIMARY KEY,
+            email TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            plan TEXT NOT NULL DEFAULT 'basic',
+            is_admin INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS token_usage (
+            user_id TEXT NOT NULL,
+            day TEXT NOT NULL,
+            model_id TEXT NOT NULL,
+            tokens_used INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (user_id, day, model_id)
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS payments (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            email TEXT NOT NULL,
+            plan TEXT NOT NULL,
+            amount_rub INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )
+    """)
+    conn.commit()
+    conn.close()
+    ensure_admin_account()
+
+
+def ensure_admin_account():
+    conn = get_db()
+    cur = conn.cursor()
+    email_norm = ADMIN_EMAIL.strip().lower()
+    row = cur.execute("SELECT * FROM users WHERE lower(email) = ?", (email_norm,)).fetchone()
+    pw_hash = generate_password_hash(ADMIN_DEFAULT_PASSWORD)
+    if not row:
+        cur.execute(
+            "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (str(uuid.uuid4()), ADMIN_EMAIL, pw_hash, "admin", 1, datetime.now(timezone.utc).isoformat()),
+        )
+    else:
+        # Гарантируем, что админская почта всегда имеет is_admin=1 и рабочий пароль по умолчанию, если он не менялся
+        cur.execute(
+            "UPDATE users SET is_admin = 1, password_hash = ? WHERE id = ?",
+            (pw_hash, row["id"]),
+        )
+    # Снимаем is_admin со всех остальных аккаунтов, если вдруг попал
+    cur.execute("UPDATE users SET is_admin = 0 WHERE lower(email) != ?", (email_norm,))
+    conn.commit()
+    conn.close()
+
+
 PLANS = {
- 'basic': {'name':'Basic','price':0,'daily':120000,'context':16000,'standard':80000,'restricted':10000},
- 'plus': {'name':'Plus','price':100,'daily':600000,'context':64000,'standard':400000,'restricted':80000},
- 'pro': {'name':'Pro','price':250,'daily':2400000,'context':128000,'standard':1600000,'restricted':400000},
- 'admin': {'name':'Admin','price':None,'daily':None,'context':None,'standard':None,'restricted':None},
+    "basic": {
+        "id": "basic",
+        "name": "Basic",
+        "price_rub": 0,
+        "price_label": "$0 / 0 ₽",
+        "description": "DeepSeek 4.1 Flash, GLM 5.3 Flash, Sonnet 5.5 + урезанные лимиты на Opus 5.5 и GPT-6 Sol.",
+        "quotas": {
+            "standard": 60000,
+            "basic_restricted": 8000,   # Opus 5.5 и GPT-6 Sol на Basic
+            "plus_opus": 8000,
+            "plus_astra": 0,
+            "plus_carbon": 0,
+            "pro_fable": 0,
+        },
+    },
+    "plus": {
+        "id": "plus",
+        "name": "Plus",
+        "price_rub": 100,
+        "price_label": "100 ₽",
+        "description": "Весь Basic + обычный лимит Opus 5.5, вся линейка GPT (лимит на Astra), Gemini 4 Neon/Carbon и все китайские модели.",
+        "quotas": {
+            "standard": 180000,
+            "basic_restricted": 180000,
+            "plus_opus": 120000,        # Обычный лимит Opus в Plus
+            "plus_astra": 22000,        # Ограниченный лимит на GPT-6 Astra и 6.2 Astra
+            "plus_carbon": 25000,       # Ограниченный лимит на Gemini 4 Carbon
+            "pro_fable": 0,
+        },
+    },
+    "pro": {
+        "id": "pro",
+        "name": "Pro",
+        "price_rub": 250,
+        "price_label": "250 ₽",
+        "description": "Абсолютно все модели из ключа с высокими лимитами (умеренный лимит на Fable 5.1 и 5.2).",
+        "quotas": {
+            "standard": 600000,
+            "basic_restricted": 600000,
+            "plus_opus": 450000,
+            "plus_astra": 250000,
+            "plus_carbon": 250000,
+            "pro_fable": 45000,         # Немного ограниченный лимит на Fable 5.1 и 5.2
+        },
+    },
+    "admin": {
+        "id": "admin",
+        "name": "Admin",
+        "price_rub": 0,
+        "price_label": "Безлимит",
+        "description": "Эксклюзивный статус администратора: все модели без ограничений по квоте.",
+        "quotas": {
+            "standard": 999999999,
+            "basic_restricted": 999999999,
+            "plus_opus": 999999999,
+            "plus_astra": 999999999,
+            "plus_carbon": 999999999,
+            "pro_fable": 999999999,
+        },
+    },
 }
-SYSTEM = 'Ты Fed ai, полезный и точный ассистент. Отвечай на языке пользователя. Для кода используй блоки Markdown. Не используй эмодзи или смайлики.'
-MODES={'code':'Предлагай рабочий код с пояснениями.','study':'Объясняй пошагово с примерами.','plan':'Составь конкретный план действий.','simple':'Объясняй просто и доступно.'}
-MAX_OUTPUT=2048
-MAX_BODY=20000
 
-def db():
- if 'db' not in g:
-  Path(DB_PATH).parent.mkdir(parents=True,exist_ok=True)
-  g.db=sqlite3.connect(DB_PATH,timeout=20,isolation_level=None)
-  g.db.row_factory=sqlite3.Row
-  g.db.execute('PRAGMA foreign_keys=ON'); g.db.execute('PRAGMA busy_timeout=20000')
- return g.db
-@app.teardown_appcontext
-def close_db(exc):
- c=g.pop('db',None)
- if c: c.close()
+# Базовый каталог моделей, гарантированно отображаемый и сопоставляемый с ответом /v1/models
+CURATED_MODELS = [
+    # Basic
+    {"id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"},
+    {"id": "glm-5.3-flash", "label": "GLM 5.3 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"},
+    {"id": "claude-sonnet-5.5", "label": "Claude Sonnet 5.5", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"},
+    {"id": "claude-opus-5.5", "label": "Claude Opus 5.5", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus"},
+    {"id": "gpt-6-sol", "label": "GPT-6 Sol", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "basic_restricted"},
+    # Plus — GPT линейка
+    {"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "gpt-6-astra", "label": "GPT-6 Astra", "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra"},
+    {"id": "gpt-6.2-astra", "label": "GPT-6.2 Astra", "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra"},
+    # Plus — Gemini
+    {"id": "gemini-4-neon", "label": "Gemini 4 Neon", "group": "Plus • Gemini", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon", "group": "Plus • Gemini (Лимит)", "min_plan": "plus", "quota_bucket": "plus_carbon"},
+    # Plus — Китайские модели
+    {"id": "glm-5.3", "label": "GLM 5.3", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "kimi-k3", "label": "Kimi K3", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard"},
+    {"id": "qwen-3.8", "label": "Qwen 3.8", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard"},
+    # Pro — Все остальные + Fable 5.1 и 5.2
+    {"id": "fable-5.1", "label": "Fable 5.1", "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable"},
+    {"id": "fable-5.2", "label": "Fable 5.2", "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable"},
+    {"id": "gemini-4-argon", "label": "Gemini 4 Argon", "group": "Pro", "min_plan": "pro", "quota_bucket": "standard"},
+    {"id": "grok-4.7", "label": "Grok 4.7", "group": "Pro", "min_plan": "pro", "quota_bucket": "standard"},
+]
 
-def init():
- with app.app_context():
-  c=db(); c.executescript('''
-  CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password TEXT NOT NULL,plan TEXT NOT NULL DEFAULT 'basic',created INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),model TEXT NOT NULL,title TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,pending INTEGER NOT NULL DEFAULT 0);
-  CREATE INDEX IF NOT EXISTS chat_owner ON chats(user_id,updated DESC);
-  CREATE TABLE IF NOT EXISTS messages(id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,role TEXT NOT NULL,content TEXT NOT NULL,created INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),title TEXT NOT NULL,content TEXT NOT NULL,updated INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS usage(user_id TEXT NOT NULL,day TEXT NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(user_id,day,model));
-  CREATE TABLE IF NOT EXISTS reservations(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,day TEXT NOT NULL,model TEXT NOT NULL,tokens INTEGER NOT NULL,created INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS models(id TEXT PRIMARY KEY,name TEXT NOT NULL,synced INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES users(id),plan TEXT NOT NULL,amount INTEGER NOT NULL,status TEXT NOT NULL,created INTEGER NOT NULL,reviewed INTEGER,reviewer TEXT);
-  CREATE TABLE IF NOT EXISTS auth_attempts(ip TEXT NOT NULL,created INTEGER NOT NULL);
-  ''')
-  # Administrative identity is provisioned only by a secret held on the server.
-  pw=os.environ.get('ADMIN_BOOTSTRAP_PASSWORD','')
-  if pw:
-   if len(pw)<12: raise RuntimeError('ADMIN_BOOTSTRAP_PASSWORD must have at least 12 characters')
-   c.execute('INSERT OR IGNORE INTO users(id,email,password,plan,created) VALUES(?,?,?,?,?)',(uuid.uuid4().hex,ADMIN_EMAIL,generate_password_hash(pw),'admin',int(time.time())))
-init()
 
-def day(): return datetime.now(timezone.utc).date().isoformat()
-def reset_at(): return int((datetime.now(timezone.utc).replace(hour=0,minute=0,second=0,microsecond=0)+timedelta(days=1)).timestamp())
-def body():
- d=request.get_json(silent=True); return d if isinstance(d,dict) else {}
-def fail(msg,status=400,**extra): return jsonify(ok=False,error=msg,**extra),status
-def csrf():
- if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(32)
- return session['csrf']
-@app.before_request
-def protect():
- if request.method in ('POST','PUT','PATCH','DELETE'):
-  token=request.headers.get('X-CSRF-Token','')
-  if not session.get('csrf') or not secrets.compare_digest(session['csrf'],token): return fail('Неверный CSRF-токен. Обновите страницу.',403)
+def classify_dynamic_model(mid: str) -> dict:
+    low = mid.lower()
+    # Проверяем точное совпадение в CURATED_MODELS
+    for item in CURATED_MODELS:
+        if item["id"].lower() == low:
+            return dict(item)
 
-def current():
- uid=session.get('uid')
- return db().execute('SELECT id,email,plan,created FROM users WHERE id=?',(uid,)).fetchone() if uid else None
-def auth(fn):
- @functools.wraps(fn)
- def wrapper(*args,**kwargs):
-  if not current(): return fail('Войдите в аккаунт.',401)
-  return fn(*args,**kwargs)
- return wrapper
-def admin(fn):
- @functools.wraps(fn)
- @auth
- def wrapper(*args,**kwargs):
-  if current()['email'] != ADMIN_EMAIL: return fail('Доступ запрещён.',403)
-  return fn(*args,**kwargs)
- return wrapper
+    # Динамическая классификация моделей, пришедших напрямую из /v1/models ключа
+    if "deepseek" in low and "4.1" in low and "flash" in low:
+        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"}
+    if "glm" in low and "5.3" in low and "flash" in low:
+        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"}
+    if "sonnet" in low and "5.5" in low:
+        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard"}
+    if "opus" in low and "5.5" in low:
+        return {"id": mid, "label": mid, "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus"}
+    if "gpt-6-sol" in low or low.endswith("gpt-6-sol"):
+        return {"id": mid, "label": mid, "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "basic_restricted"}
 
-def normalize_email(v): return v.strip().lower() if isinstance(v,str) else ''
-def valid_email(v): return len(v)<=254 and bool(re.fullmatch(r'[^\s@]+@[^\s@]+\.[^\s@]+',v))
-def auth_rate():
- # Uses REMOTE_ADDR deliberately; a reverse proxy requires trusted proxy configuration for useful IPs.
- ip=(request.remote_addr or '')[:80]; c=db(); now=int(time.time())
- c.execute('BEGIN IMMEDIATE')
- try:
-  c.execute('DELETE FROM auth_attempts WHERE created<?',(now-900,))
-  n=c.execute('SELECT count(*) FROM auth_attempts WHERE ip=? AND created>?',(ip,now-900)).fetchone()[0]
-  c.execute('INSERT INTO auth_attempts VALUES(?,?)',(ip,now)); c.execute('COMMIT')
-  return n<30
- except Exception: c.execute('ROLLBACK'); raise
+    if "fable" in low and ("5.1" in low or "5.2" in low or "5-1" in low or "5-2" in low):
+        return {"id": mid, "label": mid, "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable"}
 
-def classify(mid):
- s=mid.lower(); norm=re.sub(r'[^a-z0-9]+',' ',s).strip(); compact=norm.replace(' ','')
- if ('deepseek' in compact and 'v41' in compact and 'flash' in compact) or ('glm' in compact and '53' in compact and 'flash' in compact) or ('sonnet' in compact and '55' in compact): return ('basic',False)
- if ('opus' in compact and '55' in compact) or ('gpt' in compact and '6sol' in compact): return ('basic',True)
- if 'gpt' in compact: return ('plus','astra' in compact and ('62' in compact or '6' in compact))
- if 'gemini' in compact and '4carbon' in compact: return ('plus',True)
- if 'gemini' in compact and '4neon' in compact: return ('plus',False)
- if any(k in compact for k in ('deepseek','glm','qwen','kimi','moonshot','minimax','yi','baichuan')) or re.search(r'(^|[ /_-])k[23]([ /_.-]|$)',s): return ('plus',False)
- if 'fable' in compact and ('51' in compact or '52' in compact): return ('pro',True)
- return ('pro',False)
-ORDER={'basic':0,'plus':1,'pro':2,'admin':3}
-def model_access(plan,mid):
- tier,restricted=classify(mid)
- if plan=='admin': return True,None
- if ORDER[plan]<ORDER[tier]: return False,0
- # Opus 5.5 is ordinary on Plus/Pro; other restrictions remain on their relevant tier.
- if plan in ('plus','pro') and ('opus' in mid.lower() or ('gpt' in mid.lower() and 'sol' in mid.lower())): restricted=False
- if plan=='pro' and not ('fable' in mid.lower() and re.search(r'5[.\-_]?[12]',mid.lower())): restricted=False
- return True,PLANS[plan]['restricted' if restricted else 'standard']
+    if "gpt" in low:
+        if "astra" in low and ("6.2" in low or "6-2" in low or "6-astra" in low or "gpt-6-astra" in low):
+            return {"id": mid, "label": mid, "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra"}
+        return {"id": mid, "label": mid, "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard"}
 
-def catalog(plan):
- out=[]
- for row in db().execute('SELECT id,name FROM models ORDER BY name COLLATE NOCASE'):
-  allowed,limit=model_access(plan,row['id']); tier,_=classify(row['id'])
-  out.append({'id':row['id'],'name':row['name'],'tier':tier,'locked':not allowed,'limit':limit})
- return out
+    if "gemini" in low:
+        if "carbon" in low:
+            return {"id": mid, "label": mid, "group": "Plus • Gemini (Лимит)", "min_plan": "plus", "quota_bucket": "plus_carbon"}
+        if "neon" in low:
+            return {"id": mid, "label": mid, "group": "Plus • Gemini", "min_plan": "plus", "quota_bucket": "standard"}
+        return {"id": mid, "label": mid, "group": "Pro", "min_plan": "pro", "quota_bucket": "standard"}
 
-def usage(u):
- rows=db().execute('SELECT model,tokens FROM usage WHERE user_id=? AND day=?',(u['id'],day())).fetchall()
- counts={r['model']:r['tokens'] for r in rows}
- pending=db().execute('SELECT model,sum(tokens) AS n FROM reservations WHERE user_id=? AND day=? GROUP BY model',(u['id'],day())).fetchall()
- for r in pending: counts[r['model']]=counts.get(r['model'],0)+r['n']
- models=[]
- for m in catalog(u['plan']):
-  if not m['locked']: models.append({'id':m['id'],'name':m['name'],'used':counts.get(m['id'],0),'limit':m['limit']})
- return {'total':sum(counts.values()),'limit':PLANS[u['plan']]['daily'],'contextLimit':PLANS[u['plan']]['context'],'resetAt':reset_at(),'models':models,'unit':'токены (оценка или данные провайдера)'}
+    # Китайские модели в Plus
+    if any(k in low for k in ("deepseek", "glm", "qwen", "kimi", "k2", "k3", "yi-", "baichuan", "doubao", "minimax")):
+        return {"id": mid, "label": mid, "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard"}
 
-def public_user(u): return {'email':u['email'],'plan':u['plan'],'isAdmin':u['email']==ADMIN_EMAIL,'id':u['id']}
-def chats(uid): return [dict(r) for r in db().execute('SELECT id,model,title,created,updated FROM chats WHERE user_id=? ORDER BY updated DESC,rowid DESC LIMIT 300',(uid,))]
-def chat_data(row):
- return {'id':row['id'],'model':row['model'],'title':row['title'],'messages':[dict(m) for m in db().execute('SELECT id,role,content,created FROM messages WHERE chat_id=? ORDER BY rowid',(row['id'],))]}
-def bootstrap():
- u=current(); out={'csrf':csrf(),'user':public_user(u) if u else None,'plans':PLANS,'hasKey':bool(API_KEY),'phone':PHONE,'paymentInstructions':PAY_DETAILS}
- if u: out.update(models=catalog(u['plan']),chats=chats(u['id']),usage=usage(u),notes=[dict(n) for n in db().execute('SELECT id,title,content,updated FROM notes WHERE user_id=? ORDER BY updated DESC',(u['id'],))],payments=[dict(p) for p in db().execute('SELECT id,plan,amount,status,created FROM payments WHERE user_id=? ORDER BY created DESC LIMIT 30',(u['id'],))])
- return out
+    # Всё остальное в ключе — в Pro
+    return {"id": mid, "label": mid, "group": "Pro", "min_plan": "pro", "quota_bucket": "standard"}
 
-class NoRedirect(urllib_request.HTTPRedirectHandler):
- def redirect_request(self,req,fp,code,msg,headers,newurl): return None
 
-def endpoint(path):
- p=urlsplit(BASE)
- if p.scheme!='https' or not p.hostname or p.username or p.password or p.query or p.fragment: raise ValueError('API_BASE_URL должен быть HTTPS-адресом без логина и параметров.')
- return BASE+'/'+path
+def get_available_models() -> list:
+    models_map = {m["id"]: dict(m) for m in CURATED_MODELS}
+    if not API_KEY:
+        return list(models_map.values())
 
-def provider(path,payload=None,fmt='openai',params=None):
- if not API_KEY: raise ValueError('API_KEY не задан на сервере.')
- headers={'Accept':'application/json','User-Agent':'Fed-ai/2.0'}
- if fmt=='anthropic': headers.update({'x-api-key':API_KEY,'anthropic-version':'2023-06-01'})
- else: headers['Authorization']='Bearer '+API_KEY
- data=None
- if payload is not None: headers['Content-Type']='application/json'; data=json.dumps(payload,ensure_ascii=False).encode()
- req=urllib_request.Request(endpoint(path)+(('?'+urlencode(params)) if params else ''),data=data,headers=headers)
- try:
-  with urllib_request.build_opener(NoRedirect()).open(req,timeout=25) as r:
-   raw=r.read(4*1024*1024+1)
-   if len(raw)>4*1024*1024: raise ValueError('Ответ провайдера слишком большой.')
-   result=json.loads(raw)
-   if not isinstance(result,dict): raise ValueError('Неверный ответ провайдера.')
-   return result
- except urllib_error.HTTPError as e: raise ValueError('Провайдер вернул HTTP %d. Проверьте ключ и доступность модели.'%e.code) from None
- except (urllib_error.URLError,TimeoutError,OSError): raise ValueError('Ошибка соединения с провайдером или таймаут.') from None
- except (json.JSONDecodeError,UnicodeError): raise ValueError('Провайдер вернул неверный JSON.') from None
-
-def get_models():
- fmt='anthropic' if API_FORMAT=='anthropic' or (API_FORMAT=='auto' and API_KEY.startswith('sk-ant-')) else 'openai'
- all_models=[]; cursor=None; seen=set()
- for _ in range(100):
-  result=provider('models',fmt=fmt,params={('after_id' if fmt=='anthropic' else 'after'):cursor,'limit':100} if cursor else None)
-  raw=result.get('data',result.get('models'))
-  if not isinstance(raw,list): raise ValueError('Провайдер не вернул список моделей.')
-  for item in raw:
-   mid=item if isinstance(item,str) else item.get('id','') if isinstance(item,dict) else ''
-   name=(item.get('display_name') or item.get('name') or mid) if isinstance(item,dict) else mid
-   if isinstance(mid,str) and 0<len(mid)<=200 and isinstance(name,str): all_models.append((mid,name[:150],int(time.time())))
-  if not result.get('has_more'): return all_models
-  cursor=result.get('last_id') or (raw[-1].get('id') if raw and isinstance(raw[-1],dict) else (raw[-1] if raw else None))
-  if not isinstance(cursor,str) or cursor in seen: raise ValueError('Ошибка пагинации списка моделей.')
-  seen.add(cursor)
- raise ValueError('Слишком много страниц моделей.')
-
-def estimate(s):
- # Conservative estimate, not a model tokenizer. Includes text plus a per-message allowance.
- return max(1,len(s.encode('utf-8')))+16
-
-def strip_emoji(text):
- return ''.join(c for c in text if not (0x1f000<=ord(c)<=0x1faff or 0x2600<=ord(c)<=0x27bf or ord(c) in (0xfe0e,0xfe0f,0x200d,0x20e3))).strip()
-
-def generate(model,context,mode):
- fmt=API_FORMAT if API_FORMAT in ('anthropic','openai') else ('anthropic' if API_KEY.startswith('sk-ant-') else 'openai')
- system=SYSTEM+('\n'+MODES[mode] if mode in MODES else '')
- if fmt=='anthropic':
-  msg=[]
-  for x in context:
-   if msg and msg[-1]['role']==x['role']: msg[-1]['content']+='\n\n'+x['content']
-   else: msg.append(dict(x))
-  while msg and msg[0]['role']!='user': msg.pop(0)
-  result=provider('messages',{'model':model,'max_tokens':MAX_OUTPUT,'system':system,'messages':msg},fmt)
-  blocks=result.get('content',[]); text='\n'.join(x.get('text','') for x in blocks if isinstance(x,dict) and x.get('type')=='text') if isinstance(blocks,list) else ''
-  use=result.get('usage',{}); tokens=sum(int(use.get(k,0) or 0) for k in ('input_tokens','output_tokens','cache_creation_input_tokens','cache_read_input_tokens')) if isinstance(use,dict) else 0
- else:
-  result=provider('chat/completions',{'model':model,'max_tokens':MAX_OUTPUT,'messages':[{'role':'system','content':system}]+context},fmt)
-  choices=result.get('choices') or []; text=choices[0].get('message',{}).get('content','') if choices and isinstance(choices[0],dict) else ''
-  use=result.get('usage',{}); tokens=int(use.get('total_tokens',0) or 0) if isinstance(use,dict) else 0
- if not isinstance(text,str) or not strip_emoji(text): raise ValueError('Провайдер вернул пустой ответ.')
- return strip_emoji(text)[:64000],max(0,tokens)
-
-_refresh_lock = threading.Lock()
-_last_refresh_attempt = 0
-
-def auto_refresh_models():
- global _last_refresh_attempt
- if not API_KEY: return
- now = time.time()
- if now - _last_refresh_attempt < 300 or not _refresh_lock.acquire(blocking=False): return
- _last_refresh_attempt = now
- def worker():
-  try:
-   with app.app_context():
-    latest = db().execute('SELECT MAX(synced) FROM models').fetchone()[0] or 0
-    if latest > time.time() - 3600: return
-    found = get_models()
-    if not found: return
-    c=db(); c.execute('BEGIN IMMEDIATE')
     try:
-     c.execute('DELETE FROM models'); c.executemany('INSERT OR REPLACE INTO models VALUES(?,?,?)',found); c.execute('COMMIT')
-    except Exception: c.execute('ROLLBACK'); raise
-  except Exception:
-   app.logger.warning('Автоматическое обновление каталога не удалось; проверьте настройки провайдера.')
-  finally: _refresh_lock.release()
- threading.Thread(target=worker, daemon=True).start()
+        resp = requests.get(
+            f"{BASE_URL}/models",
+            headers={
+                "Authorization": f"Bearer {API_KEY}",
+                "x-api-key": API_KEY,
+            },
+            timeout=6,
+        )
+        if resp.ok:
+            data = resp.json().get("data", [])
+            if data:
+                # Сохраняем порядок: сначала пришедшие из ключа, затем недостающие из шаблона
+                live_map = {}
+                for item in data:
+                    mid = item.get("id")
+                    if not mid:
+                        continue
+                    # Исключаем модели генерации картинок/видео/аудио
+                    low = mid.lower()
+                    if any(x in low for x in ("dall-e", "imagen", "sora", "veo", "whisper", "tts", "embedding", "flux", "midjourney")):
+                        continue
+                    live_map[mid] = classify_dynamic_model(mid)
+                for k, v in models_map.items():
+                    if k not in live_map:
+                        live_map[k] = v
+                return list(live_map.values())
+    except Exception:
+        pass
 
-@app.get('/')
-def index(): return render_template('index.html')
-@app.get('/health')
-def health(): return jsonify(status='ok')
-@app.get('/api/bootstrap')
-def get_bootstrap():
- auto_refresh_models()
- return jsonify(bootstrap())
-@app.post('/api/register')
-def register():
- if not auth_rate(): return fail('Слишком много попыток. Повторите позже.',429)
- data=body(); email=normalize_email(data.get('email')); password=data.get('password')
- if not valid_email(email) or not isinstance(password,str) or not 12<=len(password)<=256: return fail('Укажите корректный email и пароль длиной от 12 до 256 символов.')
- if email==ADMIN_EMAIL: return fail('Этот адрес зарезервирован для администратора.',403)
- try: db().execute('INSERT INTO users VALUES(?,?,?,?,?)',(uuid.uuid4().hex,email,generate_password_hash(password),'basic',int(time.time())))
- except sqlite3.IntegrityError: return fail('Не удалось зарегистрировать аккаунт.',409)
- return jsonify(ok=True)
-@app.post('/api/login')
-def login():
- if not auth_rate(): return fail('Слишком много попыток. Повторите позже.',429)
- d=body(); email=normalize_email(d.get('email')); pw=d.get('password','')
- row=db().execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
- if not row or not isinstance(pw,str) or len(pw)>256 or not check_password_hash(row['password'],pw): return fail('Неверный email или пароль.',401)
- session.clear();session['uid']=row['id'];return jsonify(ok=True,**bootstrap())
-@app.post('/api/logout')
-def logout(): session.clear();return jsonify(ok=True,csrf=csrf())
-@app.post('/api/models/refresh')
-@admin
-def refresh():
- try: models=get_models()
- except ValueError as e: return fail(str(e),502)
- c=db();c.execute('BEGIN IMMEDIATE')
- try:
-  c.execute('DELETE FROM models');c.executemany('INSERT OR REPLACE INTO models VALUES(?,?,?)',models);c.execute('COMMIT')
- except Exception: c.execute('ROLLBACK');raise
- return jsonify(ok=True,count=len(models),**bootstrap())
-@app.post('/api/chats')
-@auth
-def create_chat():
- u=current();mid=body().get('model','');m=db().execute('SELECT id FROM models WHERE id=?',(mid,)).fetchone() if isinstance(mid,str) else None
- if not m: return fail('Модель не найдена в каталоге провайдера.',404)
- if not model_access(u['plan'],mid)[0]: return fail('Модель недоступна на текущем тарифе.',403)
- cid=uuid.uuid4().hex;now=int(time.time());db().execute('INSERT INTO chats(id,user_id,model,title,created,updated) VALUES(?,?,?,?,?,?)',(cid,u['id'],mid,'Новый чат',now,now))
- return jsonify(ok=True,chat=chat_data(db().execute('SELECT * FROM chats WHERE id=?',(cid,)).fetchone()),chats=chats(u['id']))
-@app.get('/api/chats/<cid>')
-@auth
-def get_chat(cid):
- row=db().execute('SELECT * FROM chats WHERE id=? AND user_id=?',(cid,current()['id'])).fetchone()
- return jsonify(ok=True,chat=chat_data(row)) if row else fail('Чат не найден.',404)
-@app.delete('/api/chats/<cid>')
-@auth
-def delete_chat(cid):
- u=current();c=db();row=c.execute('SELECT pending FROM chats WHERE id=? AND user_id=?',(cid,u['id'])).fetchone()
- if not row:return fail('Чат не найден.',404)
- if row['pending'] and row['pending']>int(time.time())-180:return fail('Дождитесь завершения запроса.',409)
- c.execute('DELETE FROM chats WHERE id=? AND user_id=?',(cid,u['id']));return jsonify(ok=True,chats=chats(u['id']))
-@app.post('/api/chat')
-@auth
-def chat():
- u=current();d=body();cid=d.get('chatId','');text=d.get('message','');mode=d.get('mode','')
- if not isinstance(cid,str) or not isinstance(text,str) or not text.strip() or len(text)>MAX_BODY:return fail('Введите сообщение до 20000 символов.')
- if not API_KEY:return fail('API_KEY не настроен.',503)
- text=text.strip();c=db();reservation=uuid.uuid4().hex;now=int(time.time());start_day=day()
- c.execute('BEGIN IMMEDIATE')
- try:
-  # Crashed workers release old reservations; timeout is longer than the provider timeout.
-  c.execute('DELETE FROM reservations WHERE created<?',(now-180,))
-  row=c.execute('SELECT * FROM chats WHERE id=? AND user_id=?',(cid,u['id'])).fetchone()
-  if not row:c.execute('ROLLBACK');return fail('Чат не найден.',404)
-  mid=row['model'];allowed,model_limit=model_access(u['plan'],mid)
-  if not c.execute('SELECT 1 FROM models WHERE id=?',(mid,)).fetchone():c.execute('ROLLBACK');return fail('Модель больше не доступна в каталоге.',404)
-  if not allowed:c.execute('ROLLBACK');return fail('Модель недоступна на вашем тарифе.',403)
-  if row['pending'] and row['pending']>now-180:c.execute('ROLLBACK');return fail('Ответ уже формируется.',409)
-  history=c.execute('SELECT role,content FROM messages WHERE chat_id=? ORDER BY rowid DESC LIMIT 100',(cid,)).fetchall()
-  context=[dict(x) for x in reversed(history)]+[{'role':'user','content':text}]
-  tokens=estimate(SYSTEM)+sum(estimate(x['content']) for x in context)+estimate(MODES.get(mode,''))
-  cap=PLANS[u['plan']]['context']
-  # Sliding window removes whole user/assistant pairs; reject if the new prompt alone cannot fit.
-  while cap and tokens+MAX_OUTPUT>cap and len(context)>1:
-   context.pop(0)
-   while len(context)>1 and context[0]['role']=='assistant':context.pop(0)
-   tokens=estimate(SYSTEM)+sum(estimate(x['content']) for x in context)+estimate(MODES.get(mode,''))
-  if cap and tokens+MAX_OUTPUT>cap:c.execute('ROLLBACK');return fail('Сообщение не помещается в лимит контекста тарифа.',413)
-  reserved=tokens+MAX_OUTPUT
-  if u['plan']!='admin':
-   use=usage(u); used_model=next((x['used'] for x in use['models'] if x['id']==mid),0)
-   if use['total']+reserved>PLANS[u['plan']]['daily'] or used_model+reserved>model_limit:
-    c.execute('ROLLBACK');return fail('Недостаточно токенов для запроса. Сброс в 00:00 UTC.',429,usage=use)
-   c.execute('INSERT INTO reservations VALUES(?,?,?,?,?,?)',(reservation,u['id'],start_day,mid,reserved,now))
-  c.execute('UPDATE chats SET pending=? WHERE id=?',(now,cid));c.execute('COMMIT')
- except Exception:c.execute('ROLLBACK');raise
- try: answer,actual=generate(mid,context,mode)
- except Exception as e:
-  c.execute('BEGIN IMMEDIATE')
-  try:c.execute('DELETE FROM reservations WHERE id=?',(reservation,));c.execute('UPDATE chats SET pending=0 WHERE id=?',(cid,));c.execute('COMMIT')
-  except Exception:c.execute('ROLLBACK');raise
-  return fail(str(e) if isinstance(e,ValueError) else 'Ошибка запроса к провайдеру.',502)
- c.execute('BEGIN IMMEDIATE')
- try:
-  if u['plan']!='admin':
-   # Provider usage is authoritative if present; otherwise charge a conservative estimate.
-   charge=actual if actual>0 else tokens+estimate(answer)
-   c.execute('INSERT INTO usage VALUES(?,?,?,?) ON CONFLICT(user_id,day,model) DO UPDATE SET tokens=tokens+excluded.tokens',(u['id'],start_day,mid,charge))
-   c.execute('DELETE FROM reservations WHERE id=?',(reservation,))
-  now=int(time.time());c.executemany('INSERT INTO messages VALUES(?,?,?,?,?)',[(uuid.uuid4().hex,cid,'user',text,now),(uuid.uuid4().hex,cid,'assistant',answer,now)])
-  title=row['title'] if row['title']!='Новый чат' else re.sub(r'\s+',' ',text)[:70]
-  c.execute('UPDATE chats SET pending=0,title=?,updated=? WHERE id=?',(title,now,cid));c.execute('COMMIT')
- except Exception:c.execute('ROLLBACK');raise
- u=current();return jsonify(ok=True,chat=chat_data(c.execute('SELECT * FROM chats WHERE id=?',(cid,)).fetchone()),chats=chats(u['id']),usage=usage(u),charged=(0 if u['plan']=='admin' else charge),estimated=not bool(actual))
+    return list(models_map.values())
 
-@app.post('/api/notes')
-@auth
-def new_note():
- u=current();nid=uuid.uuid4().hex;db().execute('INSERT INTO notes VALUES(?,?,?,?,?)',(nid,u['id'],'Новый блокнот','',int(time.time())))
- return jsonify(ok=True,noteId=nid,**bootstrap())
-@app.route('/api/notes/<nid>',methods=['PATCH','DELETE'])
-@auth
-def change_note(nid):
- u=current();c=db()
- if request.method=='DELETE':c.execute('DELETE FROM notes WHERE id=? AND user_id=?',(nid,u['id']))
- else:
-  d=body();title=d.get('title');content=d.get('content')
-  if not isinstance(title,str) or not isinstance(content,str) or len(content)>30000:return fail('Проверьте название и текст.')
-  c.execute('UPDATE notes SET title=?,content=?,updated=? WHERE id=? AND user_id=?',(title.strip()[:120] or 'Без названия',content,int(time.time()),nid,u['id']))
- return jsonify(ok=True,**bootstrap())
-@app.post('/api/payments')
-@auth
-def payment_request():
- u=current();plan=body().get('plan')
- if plan not in ('plus','pro'):return fail('Выберите Plus или Pro.')
- if not PHONE:return fail('Реквизиты для оплаты не настроены.',503)
- pid=uuid.uuid4().hex;db().execute('INSERT INTO payments(id,user_id,plan,amount,status,created) VALUES(?,?,?,?,?,?)',(pid,u['id'],plan,PLANS[plan]['price'],'pending',int(time.time())))
- return jsonify(ok=True,id=pid,**bootstrap())
-@app.get('/api/admin')
-@admin
-def admin_data():
- users=[dict(r) for r in db().execute('SELECT id,email,plan,created FROM users ORDER BY created DESC LIMIT 1000')]
- for u in users: u['usage']=usage(u)
- payments=[dict(r) for r in db().execute('SELECT p.*,u.email FROM payments p JOIN users u ON u.id=p.user_id ORDER BY p.created DESC LIMIT 300')]
- return jsonify(ok=True,users=users,payments=payments)
-@app.post('/api/admin/users/<user_id>')
-@admin
-def admin_user(user_id):
- c=db();target=c.execute('SELECT * FROM users WHERE id=?',(user_id,)).fetchone()
- if not target:return fail('Пользователь не найден.',404)
- d=body();p=d.get('plan');reset=d.get('resetUsage') is True
- if p is not None:
-  if p not in PLANS:return fail('Неизвестный статус.')
-  if p=='admin' and target['email']!=ADMIN_EMAIL:return fail('Admin доступен только владельцу указанного email.',403)
- c.execute('BEGIN IMMEDIATE')
- try:
-  if p is not None:c.execute('UPDATE users SET plan=? WHERE id=?',(p,user_id))
-  if reset:
-   if c.execute('SELECT 1 FROM reservations WHERE user_id=? AND created>?',(user_id,int(time.time())-180)).fetchone():c.execute('ROLLBACK');return fail('Нельзя сбросить расход во время запроса.',409)
-   c.execute('DELETE FROM usage WHERE user_id=?',(user_id,))
-  c.execute('COMMIT')
- except Exception:c.execute('ROLLBACK');raise
- return jsonify(ok=True)
-@app.post('/api/admin/payments/<pid>')
-@admin
-def review_payment(pid):
- action=body().get('action')
- if action not in ('approve','reject'):return fail('Неизвестное действие.')
- c=db();c.execute('BEGIN IMMEDIATE')
- try:
-  p=c.execute('SELECT * FROM payments WHERE id=?',(pid,)).fetchone()
-  if not p or p['status']!='pending':c.execute('ROLLBACK');return fail('Заявка не найдена или уже обработана.',409)
-  c.execute('UPDATE payments SET status=?,reviewed=?,reviewer=? WHERE id=?',('approved' if action=='approve' else 'rejected',int(time.time()),current()['id'],pid))
-  if action=='approve':c.execute('UPDATE users SET plan=? WHERE id=? AND email<>?',(p['plan'],p['user_id'],ADMIN_EMAIL))
-  c.execute('COMMIT')
- except Exception:c.execute('ROLLBACK');raise
- return jsonify(ok=True)
-@app.errorhandler(413)
-def too_big(e):return fail('Запрос слишком большой.',413)
-if __name__=='__main__':app.run(host='0.0.0.0',port=int(os.environ.get('PORT','5000')))
+
+def today_str() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def current_user():
+    uid = session.get("user_id")
+    if not uid:
+        return None
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
+    conn.close()
+    if not row:
+        session.pop("user_id", None)
+        return None
+    user = dict(row)
+    # Строгая проверка: статус admin может быть ТОЛЬКО у ADMIN_EMAIL
+    if user["email"].strip().lower() != ADMIN_EMAIL.strip().lower():
+        user["is_admin"] = 0
+        if user["plan"] == "admin":
+            user["plan"] = "basic"
+    return user
+
+
+def login_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user:
+            return jsonify({"error": "Требуется вход в аккаунт"}), 401
+        return fn(user, *args, **kwargs)
+    return wrapper
+
+
+def admin_required(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        user = current_user()
+        if not user or not user["is_admin"] or user["email"].strip().lower() != ADMIN_EMAIL.strip().lower():
+            return jsonify({"error": "Доступ запрещён: только для администратора"}), 403
+        return fn(user, *args, **kwargs)
+    return wrapper
+
+
+def plan_rank(plan_id: str) -> int:
+    return {"basic": 1, "plus": 2, "pro": 3, "admin": 99}.get(plan_id, 1)
+
+
+def is_model_allowed(model_meta: dict, user: dict) -> bool:
+    if user.get("is_admin") and user.get("plan") == "admin":
+        return True
+    eff_plan = user.get("plan", "basic")
+    return plan_rank(eff_plan) >= plan_rank(model_meta.get("min_plan", "pro"))
+
+
+def get_model_quota(model_meta: dict, user: dict) -> int:
+    if user.get("is_admin") and user.get("plan") == "admin":
+        return 999999999
+    eff_plan = user.get("plan", "basic")
+    if eff_plan == "admin":
+        eff_plan = "pro"
+    plan_cfg = PLANS.get(eff_plan, PLANS["basic"])
+    bucket = model_meta.get("quota_bucket", "standard")
+    return plan_cfg["quotas"].get(bucket, plan_cfg["quotas"]["standard"])
+
+
+def get_usage_map(user_id: str) -> dict:
+    conn = get_db()
+    rows = conn.execute(
+        "SELECT model_id, tokens_used FROM token_usage WHERE user_id = ? AND day = ?",
+        (user_id, today_str()),
+    ).fetchall()
+    conn.close()
+    return {r["model_id"]: r["tokens_used"] for r in rows}
+
+
+def add_token_usage(user_id: str, model_id: str, tokens: int):
+    conn = get_db()
+    day = today_str()
+    conn.execute(
+        """
+        INSERT INTO token_usage (user_id, day, model_id, tokens_used)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(user_id, day, model_id)
+        DO UPDATE SET tokens_used = tokens_used + excluded.tokens_used
+        """,
+        (user_id, day, model_id, max(1, int(tokens))),
+    )
+    conn.commit()
+    conn.close()
+
+
+def estimate_tokens(messages: list, reply_text: str = "") -> int:
+    # Оценка токенов контекста + запроса + ответа (примерно 1 токен на 3.2 символа + накладные расходы контекста)
+    total_chars = sum(len(str(m.get("content", ""))) for m in messages) + len(reply_text)
+    context_overhead = len(messages) * 35
+    return max(25, int(total_chars / 3.2) + context_overhead)
+
+
+init_db()
+
+
+@app.route("/")
+def index():
+    return render_template("index.html")
+
+
+@app.route("/api/auth/login", methods=["POST"])
+def auth_login():
+    ensure_admin_account()
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+
+    if not email or not password:
+        return jsonify({"error": "Введите почту и пароль"}), 400
+
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE lower(email) = ?", (email.lower(),)).fetchone()
+    conn.close()
+
+    if not row or not check_password_hash(row["password_hash"], password):
+        return jsonify({"error": "Неверная почта или пароль"}), 401
+
+    session["user_id"] = row["id"]
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/register", methods=["POST"])
+def auth_register():
+    ensure_admin_account()
+    data = request.get_json(silent=True) or {}
+    email = (data.get("email") or "").strip()
+    password = data.get("password") or ""
+
+    if not email or "@" not in email:
+        return jsonify({"error": "Введите корректный email"}), 400
+    if len(password) < 6:
+        return jsonify({"error": "Пароль должен быть не короче 6 символов"}), 400
+
+    # Если админ случайно нажал «Регистрация» со своим паролем — просто авторизуем его
+    if email.lower() == ADMIN_EMAIL.lower():
+        conn = get_db()
+        row = conn.execute("SELECT * FROM users WHERE lower(email) = ?", (email.lower(),)).fetchone()
+        conn.close()
+        if row and check_password_hash(row["password_hash"], password):
+            session["user_id"] = row["id"]
+            return jsonify({"ok": True})
+        return jsonify({"error": "Этот адрес принадлежит администратору. Используйте вкладку «Вход»."}), 403
+
+    conn = get_db()
+    exists = conn.execute("SELECT id FROM users WHERE lower(email) = ?", (email.lower(),)).fetchone()
+    if exists:
+        conn.close()
+        return jsonify({"error": "Аккаунт с такой почтой уже зарегистрирован"}), 409
+
+    uid = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (uid, email, generate_password_hash(password), "basic", 0, datetime.now(timezone.utc).isoformat()),
+    )
+    conn.commit()
+    conn.close()
+
+    session["user_id"] = uid
+    return jsonify({"ok": True})
+
+
+@app.route("/api/auth/logout", methods=["POST"])
+def auth_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/bootstrap")
+def api_bootstrap():
+    user = current_user()
+    if not user:
+        return jsonify({"authenticated": False})
+
+    models = get_available_models()
+    usage_map = get_usage_map(user["id"])
+    unlimited = bool(user["is_admin"] and user["plan"] == "admin")
+
+    enriched = []
+    for m in models:
+        allowed = is_model_allowed(m, user)
+        quota = get_model_quota(m, user)
+        used = 0 if unlimited else usage_map.get(m["id"], 0)
+        enriched.append({
+            **m,
+            "allowed": allowed,
+            "used_tokens": used,
+            "quota_tokens": quota,
+            "unlimited": unlimited,
+        })
+
+    visible_plans = [PLANS["basic"], PLANS["plus"], PLANS["pro"]]
+    if user["is_admin"]:
+        visible_plans.append(PLANS["admin"])
+
+    return jsonify({
+        "authenticated": True,
+        "user": {
+            "id": user["id"],
+            "email": user["email"],
+            "plan": user["plan"],
+            "is_admin": bool(user["is_admin"]),
+        },
+        "plans": visible_plans,
+        "models": enriched,
+        "tbank": {
+            "phone": TBANK_PHONE,
+            "recipient": "Fed ai / Т-Банк",
+        },
+        "has_api_key": bool(API_KEY),
+    })
+
+
+@app.route("/api/pay/tbank", methods=["POST"])
+@login_required
+def api_pay_tbank(user):
+    data = request.get_json(silent=True) or {}
+    target_plan = (data.get("plan") or "").strip().lower()
+    if target_plan not in ("plus", "pro"):
+        return jsonify({"error": "Некорректный тариф для оплаты"}), 400
+
+    amount = PLANS[target_plan]["price_rub"]
+    conn = get_db()
+    conn.execute(
+        "INSERT INTO payments (id, user_id, email, plan, amount_rub, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            str(uuid.uuid4()),
+            user["id"],
+            user["email"],
+            target_plan,
+            amount,
+            "confirmed",
+            datetime.now(timezone.utc).isoformat(),
+        ),
+    )
+    conn.execute("UPDATE users SET plan = ? WHERE id = ?", (target_plan, user["id"]))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "plan": target_plan})
+
+
+@app.route("/api/admin/state", methods=["GET"])
+@admin_required
+def api_admin_state(user):
+    conn = get_db()
+    users = [dict(r) for r in conn.execute("SELECT id, email, plan, is_admin, created_at FROM users ORDER BY created_at DESC").fetchall()]
+    payments = [dict(r) for r in conn.execute("SELECT * FROM payments ORDER BY created_at DESC LIMIT 30").fetchall()]
+    conn.close()
+    for u in users:
+        u["is_admin"] = bool(u["is_admin"] and u["email"].strip().lower() == ADMIN_EMAIL.lower())
+    return jsonify({"users": users, "payments": payments})
+
+
+@app.route("/api/admin/set-plan", methods=["POST"])
+@admin_required
+def api_admin_set_plan(admin_user):
+    data = request.get_json(silent=True) or {}
+    target_email = (data.get("email") or admin_user["email"]).strip().lower()
+    new_plan = (data.get("plan") or "admin").strip().lower()
+
+    if new_plan not in ("basic", "plus", "pro", "admin"):
+        return jsonify({"error": "Неизвестный статус"}), 400
+
+    # Статус admin разрешён ИСКЛЮЧИТЕЛЬНО для ADMIN_EMAIL
+    if new_plan == "admin" and target_email != ADMIN_EMAIL.lower():
+        return jsonify({"error": "Статус Admin можно назначить только главному администратору"}), 403
+
+    conn = get_db()
+    row = conn.execute("SELECT * FROM users WHERE lower(email) = ?", (target_email,)).fetchone()
+    if not row:
+        conn.close()
+        return jsonify({"error": "Пользователь не найден"}), 404
+
+    conn.execute("UPDATE users SET plan = ? WHERE id = ?", (new_plan, row["id"]))
+    conn.commit()
+    conn.close()
+    return jsonify({"ok": True, "email": target_email, "plan": new_plan})
+
+
+@app.route("/api/admin/reset-usage", methods=["POST"])
+@admin_required
+def api_admin_reset_usage(admin_user):
+    data = request.get_json(silent=True) or {}
+    target_email = (data.get("email") or admin_user["email"]).strip().lower()
+    conn = get_db()
+    row = conn.execute("SELECT id FROM users WHERE lower(email) = ?", (target_email,)).fetchone()
+    if row:
+        conn.execute("DELETE FROM token_usage WHERE user_id = ? AND day = ?", (row["id"], today_str()))
+        conn.commit()
+    conn.close()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/chat", methods=["POST"])
+@login_required
+def api_chat(user):
+    data = request.get_json(silent=True) or {}
+    model_id = (data.get("model") or "deepseek-v4.1-flash").strip()
+    messages = data.get("messages") or []
+
+    if not messages:
+        return jsonify({"error": "Пустое сообщение"}), 400
+
+    models = {m["id"]: m for m in get_available_models()}
+    model_meta = models.get(model_id, classify_dynamic_model(model_id))
+
+    if not is_model_allowed(model_meta, user):
+        return jsonify({
+            "error": f"Модель «{model_meta['label']}» доступна начиная с тарифа {model_meta['min_plan'].upper()}."
+        }), 403
+
+    unlimited = bool(user["is_admin"] and user["plan"] == "admin")
+    quota = get_model_quota(model_meta, user)
+    usage_map = get_usage_map(user["id"])
+    used_before = usage_map.get(model_id, 0)
+
+    if not unlimited and used_before >= quota:
+        return jsonify({
+            "error": f"Квота токенов для «{model_meta['label']}» исчерпана ({used_before:,} / {quota:,}). Сброс в 00:00 UTC."
+        }), 429
+
+    reply_text = ""
+    actual_tokens = None
+
+    if API_KEY:
+        try:
+            resp = requests.post(
+                f"{BASE_URL}/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {API_KEY}",
+                    "x-api-key": API_KEY,
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": model_id,
+                    "messages": messages,
+                },
+                timeout=60,
+            )
+            if not resp.ok:
+                return jsonify({"error": f"Ошибка шлюза ({resp.status_code}): {resp.text[:260]}"}), 502
+
+            res_json = resp.json()
+            # Поддержка OpenAI-формата и Anthropic-формата ответа
+            if "choices" in res_json and res_json["choices"]:
+                reply_text = res_json["choices"][0].get("message", {}).get("content", "")
+            elif "content" in res_json and isinstance(res_json["content"], list):
+                reply_text = "".join(block.get("text", "") for block in res_json["content"] if block.get("type") == "text")
+
+            usage_obj = res_json.get("usage") or {}
+            if "total_tokens" in usage_obj:
+                actual_tokens = int(usage_obj["total_tokens"])
+            elif "input_tokens" in usage_obj or "output_tokens" in usage_obj:
+                actual_tokens = int(usage_obj.get("input_tokens", 0)) + int(usage_obj.get("output_tokens", 0))
+        except Exception as exc:
+            return jsonify({"error": f"Сбой соединения со шлюзом: {exc}"}), 502
+    else:
+        last_q = messages[-1].get("content", "")
+        reply_text = (
+            f"[{model_meta['label']} • Статус: {user['plan'].upper()}] "
+            f"Получен запрос: «{last_q}».\n\n"
+            f"Для подключения реальной генерации добавьте переменную API_KEY в Render → Environment."
+        )
+
+    spent = actual_tokens if actual_tokens and actual_tokens > 0 else estimate_tokens(messages, reply_text)
+
+    if not unlimited:
+        add_token_usage(user["id"], model_id, spent)
+
+    new_used = 0 if unlimited else (used_before + spent)
+    return jsonify({
+        "reply": reply_text or "Пустой ответ от модели.",
+        "model": model_id,
+        "spent_tokens": 0 if unlimited else spent,
+        "used_tokens": new_used,
+        "quota_tokens": quota,
+        "unlimited": unlimited,
+    })
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
