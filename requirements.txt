@@ -1,6 +1,16 @@
-flask
-gunicorn
-requests
-werkzeug
-pg8000
-pypdf
+# Fed.ai — зависимости для Render / любого Python-хостинга
+# Диапазоны версий: совместимо с Python 3.11–3.13, все пакеты ставятся колесами (без компиляции)
+
+Flask>=3.0,<4
+Werkzeug>=3.0,<4
+gunicorn>=21.2
+requests>=2.31
+
+# PostgreSQL (чистый Python, без сборки) — включается при заданном DATABASE_URL
+pg8000>=1.30
+
+# Разбор документов и изображений
+pypdf>=4.0
+python-docx>=1.1.0
+openpyxl>=3.1.2
+Pillow>=10.3.0
