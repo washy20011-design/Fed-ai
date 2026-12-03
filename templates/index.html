@@ -506,6 +506,19 @@ input,textarea{background:transparent;border:0;outline:none;width:100%}
       <label>Пароль</label><input id="aPassword" type="password" placeholder="Минимум 6 символов" autocomplete="current-password">
     </div>
     <button class="btn primary wide" id="authSubmit" style="margin-top:6px;height:46px">Войти</button>
+    <div style="margin-top:14px;text-align:center">
+      <button type="button" id="adminTokenToggle"
+              style="background:none;border:none;color:var(--muted,#6E6B65);font-size:13px;cursor:pointer;text-decoration:underline">
+        Вы админ? Введите токен
+      </button>
+      <div id="adminTokenBox" style="display:none;margin-top:10px;text-align:left">
+        <div class="authfield" style="margin-bottom:8px">
+          <label>Админ-токен</label>
+          <input id="adminTokenInput" type="password" placeholder="Введите админ-токен" autocomplete="off">
+        </div>
+        <button type="button" class="btn dark wide" id="adminTokenSubmit" style="height:42px">Войти как админ</button>
+      </div>
+    </div>
     <div class="msgline" id="authMsg"></div>
   </div>
 </section>
@@ -2662,6 +2675,47 @@ function bindEvents() {
   $("#tabRegister").addEventListener("click", () => setAuthMode("register"));
   $("#authSubmit").addEventListener("click", submitAuth);
   $("#aPassword").addEventListener("keydown", e => { if (e.key === "Enter") submitAuth(); });
+
+  const adminTokToggle = $("#adminTokenToggle");
+  const adminTokBox = $("#adminTokenBox");
+  const adminTokInput = $("#adminTokenInput");
+  const adminTokSubmit = $("#adminTokenSubmit");
+  if (adminTokToggle && adminTokBox) {
+    adminTokToggle.addEventListener("click", () => {
+      const shown = adminTokBox.style.display !== "none";
+      adminTokBox.style.display = shown ? "none" : "block";
+      if (!shown && adminTokInput) adminTokInput.focus();
+    });
+  }
+  async function submitAdminToken() {
+    const token = (adminTokInput ? adminTokInput.value : "").trim();
+    const msg = $("#authMsg");
+    if (!token) {
+      msg.className = "msgline err";
+      msg.textContent = "Введите админ-токен";
+      return;
+    }
+    msg.className = "msgline";
+    msg.textContent = "Проверяю токен…";
+    if (adminTokSubmit) adminTokSubmit.disabled = true;
+    try {
+      const res = await api("/api/auth/admin-token", { method: "POST", body: { token } });
+      state.user = res.user;
+      if (adminTokInput) adminTokInput.value = "";
+      msg.className = "msgline ok";
+      msg.textContent = "Вход выполнен";
+      await boot(true);
+    } catch (e) {
+      msg.className = "msgline err";
+      msg.textContent = e.message;
+    } finally {
+      if (adminTokSubmit) adminTokSubmit.disabled = false;
+    }
+  }
+  if (adminTokSubmit) adminTokSubmit.addEventListener("click", submitAdminToken);
+  if (adminTokInput) {
+    adminTokInput.addEventListener("keydown", e => { if (e.key === "Enter") submitAdminToken(); });
+  }
 
   // шапка
   $("#btnMenu").addEventListener("click", openSidebar);
