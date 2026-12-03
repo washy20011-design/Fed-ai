@@ -706,12 +706,73 @@ input,textarea{background:transparent;border:0;outline:none;width:100%}
         <div class="grow"><div class="title">Генерация картинок</div><div class="sub">Модель нарисует по запросу</div></div>
         <div class="switch" id="swDraw"></div>
       </button>
+      <button class="row" id="rowWeb">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" style="color:var(--muted)"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.2 2.4 3.3 5.3 3.3 8.5s-1.1 6.1-3.3 8.5c-2.2-2.4-3.3-5.3-3.3-8.5S9.8 5.9 12 3.5z"/></svg>
+        <div class="grow"><div class="title">Поиск в интернете</div><div class="sub">Актуальные факты и источники</div></div>
+        <div class="switch" id="swWeb"></div>
+      </button>
+      <button class="row" id="rowConnectors">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" style="color:var(--muted)"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>
+        <div class="grow"><div class="title">Коннекторы и режимы</div><div class="sub">Стиль ответа и подключения</div></div>
+        <div class="right"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 5l7 7-7 7"/></svg></div>
+      </button>
       <button class="row" id="rowTools">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>
         <div class="grow"><div class="title">Поиск / Инструменты</div><div class="sub">Быстрые @-команды</div></div>
         <div class="switch on" id="swTools"></div>
       </button>
       <div class="hint" id="toolsHint">@кратко — сжатый ответ · @пошагово — план по шагам · @код — только код · @картинка — сгенерировать изображение</div>
+    </div>
+  </div>
+</div>
+
+<!-- ======================== ШТОРКА: КОННЕКТОРЫ И РЕЖИМЫ ======================== -->
+<div class="layer" id="layerConnectors">
+  <div class="scrim" data-close></div>
+  <div class="sheet">
+    <div class="sheet-grab"><i></i></div>
+    <div class="sheet-head">
+      <div class="sheet-title">Коннекторы и режимы</div>
+      <button class="sheet-x" data-close aria-label="Закрыть">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body">
+      <div class="tiny" style="padding:0 4px 8px;color:var(--muted)">РЕЖИМ ОТВЕТА</div>
+      <button class="row mode-row" data-chat-mode="default">
+        <div class="grow"><div class="title">Обычный режим</div><div class="sub">Свободный ответ без особых инструкций</div></div>
+        <span class="mode-check"></span>
+      </button>
+      <button class="row mode-row" data-chat-mode="research">
+        <div class="grow"><div class="title">Глубокое исследование</div><div class="sub">Анализ, структура и ссылки на источники</div></div>
+        <span class="mode-check"></span>
+      </button>
+      <button class="row mode-row" data-chat-mode="code">
+        <div class="grow"><div class="title">Режим кода</div><div class="sub">Полный рабочий код без воды и заглушек</div></div>
+        <span class="mode-check"></span>
+      </button>
+      <button class="row mode-row" data-chat-mode="study">
+        <div class="grow"><div class="title">Учёба и разбор</div><div class="sub">Пошагово, с примерами и самопроверкой</div></div>
+        <span class="mode-check"></span>
+      </button>
+      <div class="divider"></div>
+      <div class="tiny" style="padding:0 4px 8px;color:var(--muted)">КОННЕКТОРЫ</div>
+      <button class="row" id="rowWebConnector">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" style="color:var(--muted)"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.2 2.4 3.3 5.3 3.3 8.5s-1.1 6.1-3.3 8.5c-2.2-2.4-3.3-5.3-3.3-8.5S9.8 5.9 12 3.5z"/></svg>
+        <div class="grow"><div class="title">Поиск в интернете</div><div class="sub">DuckDuckGo, факты со ссылками</div></div>
+        <div class="switch" id="swWebConnector"></div>
+      </button>
+      <button class="row" id="rowImageConnector">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" style="color:var(--muted)"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M8 15l3.5-3.5 2.5 2.5 2-2 3 3"/></svg>
+        <div class="grow"><div class="title">Генерация картинок</div><div class="sub">Модель нарисует по запросу</div></div>
+        <div class="switch" id="swImageConnector"></div>
+      </button>
+      <button class="row" id="rowGithubConnector" style="display:none">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted)"><path d="M9 19c-4.3 1.3-4.3-2.2-6-2.7M15 22v-3.4c0-1 .1-1.5-.5-2.1 3.2-.4 6.5-1.6 6.5-7A5.4 5.4 0 0 0 19.5 6c.1-.4.6-1.9-.2-4 0 0-1.2-.4-4.1 1.5a14 14 0 0 0-7.4 0C5 1.6 3.8 2 3.8 2c-.8 2.1-.3 3.6-.2 4A5.4 5.4 0 0 0 2 9.5c0 5.4 3.3 6.6 6.5 7-.5.5-.6 1.1-.6 2.1V22"/></svg>
+        <div class="grow"><div class="title">GitHub (Fed Code)</div><div class="sub">Контекст репозитория из студии</div></div>
+        <div class="switch" id="swGitHubConnector"></div>
+      </button>
+      <div class="hint" style="padding:8px 4px 0">Режим «Глубокое исследование» автоматически включает поиск в интернете.</div>
     </div>
   </div>
 </div>
@@ -958,8 +1019,7 @@ input,textarea{background:transparent;border:0;outline:none;width:100%}
 
 <input id="fileCamera" type="file" accept="image/*" capture="environment" class="hidden">
 <input id="filePhoto" type="file" accept="image/*" multiple class="hidden">
-<input id="fileDocs" type="file" multiple class="hidden"
-  accept=".pdf,.docx,.doc,.xlsx,.xlsm,.txt,.md,.csv,.json,.py,.js,.ts,.html,.css,.zip">
+<input id="fileDocs" type="file" multiple class="hidden">
 <input id="restoreFile" type="file" accept="application/json,.json" class="hidden">
 
 <script>
@@ -985,6 +1045,9 @@ const state = {
   temp: false,
   draw: false,
   tools: true,
+  webSearch: false,
+  chatMode: "default",
+  connectors: { github: false },
   projectId: null,
   attachments: [],
   streaming: false,
@@ -1035,7 +1098,11 @@ async function api(path, opts) {
   if (opts.headers) Object.assign(init.headers, opts.headers);
   const res = await fetch(path, init);
   let data = null;
-  try { data = await res.json(); } catch (e) { data = { ok: false, error: "Сервер вернул некорректный ответ" }; }
+  try {
+    data = await res.json();
+  } catch (e) {
+    data = { ok: false, error: "Сервер вернул некорректный ответ (HTTP " + res.status + ")" };
+  }
   if (!res.ok || data.ok === false) {
     const err = new Error((data && data.error) || ("Ошибка " + res.status));
     err.status = res.status; err.data = data;
@@ -1190,24 +1257,45 @@ function updUploadCard(done, total, sent) {
   $("#uplSub").textContent = pct + "% · " + humanSize(sent) + " из " + humanSize(total);
 }
 
+function fileToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      resolve(result.slice(result.indexOf(",") + 1));
+    };
+    reader.onerror = () => reject(reader.error || new Error("Не удалось прочитать файл"));
+    reader.readAsDataURL(blob);
+  });
+}
+
 async function uploadChunked(file, onProgress) {
   const init = await api("/api/upload/init", { method: "POST", body: { name: file.name, size: file.size } });
   const uploadId = init.upload_id;
-  const chunkSize = init.chunk_size || (4 * 1024 * 1024);
+  const chunkSize = init.chunk_size || (1 * 1024 * 1024);
   const total = Math.max(1, Math.ceil(file.size / chunkSize));
-  let index = 0;
   for (let i = 0; i < total; i++) {
     if (uploadCancelFlag) {
       hideUploadCard();
       throw new Error("Загрузка отменена");
     }
     const blob = file.slice(i * chunkSize, Math.min((i + 1) * chunkSize, file.size));
-    const fd = new FormData();
-    fd.append("upload_id", uploadId);
-    fd.append("index", String(i));
-    fd.append("chunk", blob, "chunk");
-    await api("/api/upload/chunk", { method: "POST", body: fd });
-    index = i;
+    const data_b64 = await fileToBase64(blob);
+    let lastErr = null;
+    let sent = false;
+    for (let attempt = 0; attempt < 3 && !sent; attempt++) {
+      try {
+        await api("/api/upload/chunk", {
+          method: "POST",
+          body: { upload_id: uploadId, index: i, data_b64: data_b64 }
+        });
+        sent = true;
+      } catch (e) {
+        lastErr = e;
+        if (attempt < 2) await new Promise(resolve => setTimeout(resolve, 700));
+      }
+    }
+    if (!sent) throw lastErr || new Error("Не удалось отправить чанк");
     if (onProgress) onProgress(i + 1, total, Math.min((i + 1) * chunkSize, file.size));
   }
   const done = await api("/api/upload/complete", { method: "POST", body: { upload_id: uploadId } });
@@ -1426,6 +1514,7 @@ function renderUser() {
   $("#sidePlan").className = "badge " + (u.plan === "admin" ? "warm" : u.plan === "pro" ? "blue" : u.plan === "plus" ? "green" : "gray");
   $("#sideAdmin").classList.toggle("hidden", !u.is_admin);
   $("#greeting").textContent = "Снова за дело, " + name.split(" ")[0];
+  syncChatControls();
 }
 
 function updateComposerBar() {
@@ -1682,37 +1771,94 @@ function autosize() {
   el.style.height = Math.max(26, Math.min(el.scrollHeight || 26, 168)) + "px";
 }
 
+const CHAT_MODE_LABEL = {
+  research: "Глубокое исследование",
+  code: "Режим кода",
+  study: "Учёба"
+};
+
 function renderChips() {
   const box = $("#chips");
   box.innerHTML = "";
   const list = state.attachments.slice();
-  if (state.draw) list.unshift({ kind: "draw", name: "Генерация картинок" });
+  if (state.chatMode && state.chatMode !== "default") {
+    list.unshift({ _type: "mode", kind: "mode", name: CHAT_MODE_LABEL[state.chatMode] || state.chatMode });
+  }
+  if (state.webSearch) list.unshift({ _type: "web", kind: "web", name: "Поиск в интернете" });
+  if (state.draw) list.unshift({ _type: "draw", kind: "draw", name: "Генерация картинок" });
   if (!list.length) { box.classList.add("hidden"); return; }
   box.classList.remove("hidden");
-  list.forEach((a, idx) => {
+  list.forEach(a => {
     const chip = document.createElement("span");
     chip.className = "chip";
     chip.innerHTML = (a.kind === "image" && a.data_url ? '<img src="' + a.data_url + '" alt="">' : "") +
       "<b>" + esc(a.name) + "</b>";
-    if (a.kind !== "draw") {
-      const btn = document.createElement("button");
-      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-      btn.addEventListener("click", () => {
-        state.attachments.splice(state.attachments.indexOf(a), 1);
+    const btn = document.createElement("button");
+    btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    btn.addEventListener("click", () => {
+      if (a._type === "web") {
+        setWebSearch(false);
+      } else if (a._type === "mode") {
+        if (state.chatMode === "research") state.webSearch = false;
+        state.chatMode = "default";
+        syncChatControls();
         renderChips();
-      });
-      chip.appendChild(btn);
-    } else {
-      const btn = document.createElement("button");
-      btn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-      btn.addEventListener("click", () => { state.draw = false; syncDrawSwitch(); renderChips(); });
-      chip.appendChild(btn);
-    }
+      } else if (a._type === "draw") {
+        state.draw = false;
+        syncDrawSwitch();
+        renderChips();
+      } else {
+        const pos = state.attachments.indexOf(a);
+        if (pos >= 0) state.attachments.splice(pos, 1);
+        renderChips();
+      }
+    });
+    chip.appendChild(btn);
     box.appendChild(chip);
   });
 }
 
-function syncDrawSwitch() { $("#swDraw").classList.toggle("on", state.draw); }
+function syncDrawSwitch() {
+  const sw = $("#swDraw");
+  if (sw) sw.classList.toggle("on", state.draw);
+}
+
+function setChatMode(mode) {
+  state.chatMode = Object.prototype.hasOwnProperty.call(CHAT_MODE_LABEL, mode) ? mode : "default";
+  if (state.chatMode === "research") state.webSearch = true;
+  if (!state.user || !state.user.is_admin) state.connectors.github = false;
+  syncChatControls();
+  renderChips();
+}
+
+function setWebSearch(on) {
+  state.webSearch = !!on;
+  if (!state.webSearch && state.chatMode === "research") state.chatMode = "default";
+  syncChatControls();
+  renderChips();
+}
+
+function syncChatControls() {
+  syncDrawSwitch();
+  ["#swWeb", "#swWebConnector"].forEach(sel => {
+    const el = $(sel);
+    if (el) el.classList.toggle("on", state.webSearch);
+  });
+  const imgSw = $("#swImageConnector");
+  if (imgSw) imgSw.classList.toggle("on", state.draw);
+  const isAdmin = !!(state.user && state.user.is_admin);
+  const ghRow = $("#rowGithubConnector");
+  if (ghRow) ghRow.style.display = isAdmin ? "" : "none";
+  if (!isAdmin) state.connectors.github = false;
+  const ghSw = $("#swGitHubConnector");
+  if (ghSw) ghSw.classList.toggle("on", !!state.connectors.github);
+  $$(".mode-row").forEach(row => {
+    const on = row.dataset.chatMode === state.chatMode;
+    row.classList.toggle("on", on);
+    const check = $(".mode-check", row);
+    if (check) check.textContent = on ? "✓" : "";
+  });
+}
 
 async function uploadFiles(files) { return addFiles(files); }
 
@@ -1801,7 +1947,10 @@ async function send() {
         upload_id: a.upload_id || null, data_url: a.data_url || null, text: a.text || null })),
       draw: state.draw,
       temp: state.temp,
-      project_id: state.projectId
+      project_id: state.projectId,
+      web_search: state.webSearch,
+      mode: state.chatMode,
+      connectors: state.connectors
     }, ev => {
       if (ev.event === "start") {
         if (ev.chat_id) state.chatId = ev.chat_id;
@@ -2130,7 +2279,15 @@ async function openUsageSheet() {
     updateComposerBar();
     const us = res.user.usage || {};
     const rows = (res.usage_by_model || []);
-    let html = '<div class="card"><h1 style="font-family:var(--serif);font-weight:400;font-size:24px;margin:0 0 4px">' +
+    let ownerHtml = "";
+    if (res.user && res.user.is_owner) {
+      ownerHtml = '<div class="card" id="ownerKeyCard" style="border:1px solid rgba(224,178,60,.35)">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">' +
+        '<h3 style="margin:0">Токены в API-ключе</h3>' +
+        '<span class="badge warm" style="font-size:10px">только для вас</span></div>' +
+        '<div id="ownerKeyContent"><p class="desc">Загружаю баланс…</p></div></div>';
+    }
+    let html = ownerHtml + '<div class="card"><h1 style="font-family:var(--serif);font-weight:400;font-size:24px;margin:0 0 4px">' +
       (us.unlimited ? "Безлимитный доступ" : (us.percent || 0) + "% квоты") + "</h1>" +
       '<p class="desc">' + (us.unlimited ? "Тариф " + (PLAN_LABEL[res.user.plan] || "") + " — ограничений нет"
         : "Использовано " + fmtNum(us.used) + " из " + fmtNum(us.limit) + " токенов в этом месяце") + "</p>" +
@@ -2155,8 +2312,61 @@ async function openUsageSheet() {
     box.innerHTML = html;
     const up = $("#usageUpgrade");
     if (up) up.addEventListener("click", () => { closeLayer("layerUsage"); openPlansSheet(); });
+    if (res.user && res.user.is_owner) await loadOwnerKeyBalance();
   } catch (e) {
     box.innerHTML = '<div class="hint">' + esc(e.message) + "</div>";
+  }
+}
+
+function renderOwnerKeyBalance(res) {
+  const card = $("#ownerKeyCard");
+  if (!card) return;
+  const content = $("#ownerKeyContent");
+  if (!content) return;
+  const total = Number(res.total || 0);
+  const remaining = Number(res.remaining || 0);
+  const used = Number(res.used || 0);
+  const pct = Math.max(0, Math.min(100, Number(res.percent_left || 0)));
+  const safeUrl = /^https?:\/\//i.test(res.check_url || "") ? res.check_url : "https://tokify.sale/check";
+  content.innerHTML =
+    '<div style="font-size:30px;font-weight:600;line-height:1.15;letter-spacing:-.5px">' +
+      fmtNum(remaining) + ' <span style="font-size:14px;font-weight:400;color:var(--muted)">/ ' + fmtNum(total) + ' ток.</span></div>' +
+    '<div class="progress" style="margin:10px 0 8px"><i style="width:' + pct + '%"></i></div>' +
+    '<div class="kv" style="font-size:12px;color:var(--muted)"><span>Потрачено: ' + fmtNum(used) + '</span>' +
+      '<span>Осталось: ' + pct.toFixed(1) + '%</span></div>' +
+    '<p class="desc" style="margin:8px 0 2px">Источник: ' + (res.source === "gateway" ? "шлюз" : "локальный учёт") +
+      (res.key_masked ? ' · ключ ' + esc(res.key_masked) : "") + '</p>' +
+    '<div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:12px">' +
+      '<button class="btn sm" id="ownerKeyRefresh">Обновить</button>' +
+      '<button class="btn sm blue" id="ownerKeyCalibrate">Задать остаток</button>' +
+      '<a class="btn sm" href="' + esc(safeUrl) + '" target="_blank" rel="noopener">tokify.sale/check</a></div>';
+  $("#ownerKeyRefresh").addEventListener("click", loadOwnerKeyBalance);
+  $("#ownerKeyCalibrate").addEventListener("click", async () => {
+    const raw = prompt("Введите актуальный остаток токенов с tokify.sale/check:", String(remaining));
+    if (raw === null) return;
+    const normalized = String(raw).replace(/\s/g, "").replace(",", ".");
+    const value = Number(normalized);
+    if (!Number.isFinite(value) || value < 0) { toast("Введите неотрицательное число", "warn"); return; }
+    try {
+      const updated = await api("/api/owner/key-balance", {
+        method: "POST", body: { remaining_tokens: Math.floor(value) }
+      });
+      renderOwnerKeyBalance(updated);
+      toast("Остаток откалиброван", "ok");
+    } catch (e) { toast(e.message, "warn"); }
+  });
+}
+
+async function loadOwnerKeyBalance() {
+  const card = $("#ownerKeyCard");
+  if (!card) return;
+  const content = $("#ownerKeyContent");
+  if (content) content.innerHTML = '<p class="desc">Загружаю баланс…</p>';
+  try {
+    const res = await api("/api/owner/key-balance");
+    renderOwnerKeyBalance(res);
+  } catch (e) {
+    if (content) content.innerHTML = '<p class="desc">' + esc(e.message) + "</p>";
   }
 }
 
@@ -2737,6 +2947,7 @@ function bindEvents() {
   $("#sideLogout").addEventListener("click", async () => {
     try { await api("/api/auth/logout", { method: "POST" }); } catch (e) {}
     state.user = null; state.chatId = null; state.messages = [];
+    state.connectors.github = false;
     closeSidebar();
     $("#chatScreen").classList.add("hidden");
     $("#auth").classList.remove("hidden");
@@ -2791,6 +3002,31 @@ function bindEvents() {
     renderChips();
     toast(state.draw ? "Генерация картинок включена" : "Генерация картинок выключена");
   });
+  $("#rowWeb").addEventListener("click", () => {
+    setWebSearch(!state.webSearch);
+    toast(state.webSearch ? "Поиск в интернете включён" : "Поиск в интернете выключен");
+  });
+  $("#rowConnectors").addEventListener("click", () => {
+    closeLayer("layerAttach");
+    setTimeout(() => { syncChatControls(); openLayer("layerConnectors"); }, 120);
+  });
+  $("#rowWebConnector").addEventListener("click", () => setWebSearch(!state.webSearch));
+  $("#rowImageConnector").addEventListener("click", () => {
+    state.draw = !state.draw;
+    syncChatControls();
+    renderChips();
+  });
+  $("#rowGithubConnector").addEventListener("click", () => {
+    if (!state.user || !state.user.is_admin) return;
+    state.connectors.github = !state.connectors.github;
+    syncChatControls();
+    toast(state.connectors.github ? "GitHub (Fed Code) подключён" : "GitHub (Fed Code) отключён");
+  });
+  $$(".mode-row").forEach(row => row.addEventListener("click", () => {
+    setChatMode(row.dataset.chatMode);
+    const label = row.dataset.chatMode === "default" ? "Обычный режим" : CHAT_MODE_LABEL[row.dataset.chatMode];
+    toast("Режим: " + label);
+  }));
   $("#rowTools").addEventListener("click", () => {
     state.tools = !state.tools;
     $("#swTools").classList.toggle("on", state.tools);
