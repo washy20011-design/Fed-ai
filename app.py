@@ -11,13 +11,17 @@ from functools import wraps
 from urllib.parse import parse_qs, unquote, urlparse
 
 from flask import Flask, Response, jsonify, render_template, request, session
-import pg8000.dbapi as pg8000
 import requests
 from werkzeug.security import check_password_hash, generate_password_hash
 
-app = Flask(__name__)
+try:
+    import pg8000.dbapi as pg8000
+except ImportError:
+    pg8000 = None
 
-# Конфиг и локальное хранилище (устойчиво к read-only директориям на Render)
+app = Flask(__name__)
+APP_VERSION = "v3.0"
+
 DATA_DIR = os.environ.get("DATA_DIR", "/tmp/fed_ai_data")
 os.makedirs(DATA_DIR, exist_ok=True)
 RUNTIME_CONFIG_PATH = os.path.join(DATA_DIR, "runtime_config.json")
@@ -43,21 +47,29 @@ def save_runtime_config(cfg: dict):
 
 
 _boot_cfg = load_runtime_config()
-if not os.environ.get("SECRET_KEY"):
+if os.environ.get("SECRET_KEY"):
+    app.secret_key = os.environ["SECRET_KEY"]
+else:
     if not _boot_cfg.get("secret_key"):
         _boot_cfg["secret_key"] = secrets.token_hex(32)
         save_runtime_config(_boot_cfg)
     app.secret_key = _boot_cfg["secret_key"]
-else:
-    app.secret_key = os.environ["SECRET_KEY"]
 
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "0") == "1"
 
 
+@app.after_request
+def add_no_cache_headers(resp):
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    resp.headers["Expires"] = "0"
+    return resp
+
+
 # ============================================================
-# Универсальный слой БД (SQLite + PostgreSQL через pg8000)
+# Слой базы данных (SQLite по умолчанию + опционально PostgreSQL)
 # ============================================================
 
 def get_active_db_url() -> str:
@@ -69,22 +81,20 @@ class DBConn:
     def __init__(self, db_url: str = ""):
         self.db_url = (db_url or "").strip()
         if self.db_url.startswith(("postgres://", "postgresql://")):
+            if pg8000 is None:
+                raise RuntimeError("Для PostgreSQL добавьте pg8000 в requirements.txt")
             self.kind = "postgres"
             parsed = urlparse(self.db_url)
             qs = parse_qs(parsed.query)
             sslmode = (qs.get("sslmode", ["prefer"])[0] or "prefer").lower()
             host = parsed.hostname or "localhost"
             port = int(parsed.port or 5432)
-            user = unquote(parsed.username or "")
-            password = unquote(parsed.password or "")
-            database = unquote((parsed.path or "/postgres").lstrip("/"))
-
             kwargs = {
-                "user": user,
-                "password": password,
+                "user": unquote(parsed.username or ""),
+                "password": unquote(parsed.password or ""),
                 "host": host,
                 "port": port,
-                "database": database,
+                "database": unquote((parsed.path or "/postgres").lstrip("/")),
                 "timeout": 15,
             }
             if sslmode != "disable" and host not in ("localhost", "127.0.0.1"):
@@ -153,7 +163,6 @@ def get_db(custom_url: str = None) -> DBConn:
     except Exception:
         if custom_url is not None:
             raise
-        # Безопасный откат на SQLite, если внешняя БД временно недоступна
         return DBConn("")
 
 
@@ -302,14 +311,15 @@ def init_db():
 # ============================================================
 
 def build_plans(cfg: dict) -> dict:
-    def _int(key, fallback):
+    def _i(key, fb):
         try:
-            return max(0, int(cfg.get(key, fallback)))
+            return max(0, int(cfg.get(key, fb)))
         except Exception:
-            return fallback
+            return fb
 
-    p_plus = _int("price_plus", 100)
-    p_pro = _int("price_pro", 250)
+    p_plus = _i("price_plus", 100)
+    p_pro = _i("price_pro", 250)
+    pro_std = _i("quota_pro_standard", 600000)
 
     return {
         "basic": {
@@ -318,11 +328,11 @@ def build_plans(cfg: dict) -> dict:
             "price_rub": 0,
             "price_label": "$0 / 0 ₽",
             "description": "DeepSeek 4.1 Flash, GLM 5.3 Flash, Sonnet 5.5 + ограниченные лимиты на Opus 5.5 и GPT-6 Sol.",
-            "image_limit": _int("img_limit_basic", 3),
+            "image_limit": _i("img_limit_basic", 3),
             "quotas": {
-                "standard": _int("quota_basic_standard", 60000),
-                "basic_restricted": _int("quota_basic_restricted", 8000),
-                "plus_opus": _int("quota_basic_restricted", 8000),
+                "standard": _i("quota_basic_standard", 60000),
+                "basic_restricted": _i("quota_basic_restricted", 8000),
+                "plus_opus": _i("quota_basic_restricted", 8000),
                 "plus_astra": 0,
                 "plus_carbon": 0,
                 "pro_fable": 0,
@@ -333,14 +343,14 @@ def build_plans(cfg: dict) -> dict:
             "name": "Plus",
             "price_rub": p_plus,
             "price_label": f"{p_plus} ₽",
-            "description": "Весь Basic + обычный лимит Opus 5.5, вся линейка GPT (лимит на Astra), Gemini 4 Neon/Carbon и все китайские модели.",
-            "image_limit": _int("img_limit_plus", 20),
+            "description": "Весь Basic + обычный лимит Opus 5.5, все GPT (лимит на Astra), Gemini 4 Neon/Carbon и китайские модели.",
+            "image_limit": _i("img_limit_plus", 20),
             "quotas": {
-                "standard": _int("quota_plus_standard", 180000),
-                "basic_restricted": _int("quota_plus_standard", 180000),
-                "plus_opus": _int("quota_plus_opus", 120000),
-                "plus_astra": _int("quota_plus_astra", 22000),
-                "plus_carbon": _int("quota_plus_carbon", 25000),
+                "standard": _i("quota_plus_standard", 180000),
+                "basic_restricted": _i("quota_plus_standard", 180000),
+                "plus_opus": _i("quota_plus_opus", 120000),
+                "plus_astra": _i("quota_plus_astra", 22000),
+                "plus_carbon": _i("quota_plus_carbon", 25000),
                 "pro_fable": 0,
             },
         },
@@ -350,14 +360,14 @@ def build_plans(cfg: dict) -> dict:
             "price_rub": p_pro,
             "price_label": f"{p_pro} ₽",
             "description": "Все модели из ключа с высокими лимитами (умеренный лимит на Fable 5.1 и 5.2).",
-            "image_limit": _int("img_limit_pro", 80),
+            "image_limit": _i("img_limit_pro", 80),
             "quotas": {
-                "standard": _int("quota_pro_standard", 600000),
-                "basic_restricted": _int("quota_pro_standard", 600000),
-                "plus_opus": int(_int("quota_pro_standard", 600000) * 0.75),
-                "plus_astra": int(_int("quota_pro_standard", 600000) * 0.45),
-                "plus_carbon": int(_int("quota_pro_standard", 600000) * 0.45),
-                "pro_fable": _int("quota_pro_fable", 45000),
+                "standard": pro_std,
+                "basic_restricted": pro_std,
+                "plus_opus": int(pro_std * 0.75),
+                "plus_astra": int(pro_std * 0.45),
+                "plus_carbon": int(pro_std * 0.45),
+                "pro_fable": _i("quota_pro_fable", 45000),
             },
         },
         "admin": {
@@ -365,7 +375,7 @@ def build_plans(cfg: dict) -> dict:
             "name": "Admin",
             "price_rub": 0,
             "price_label": "Безлимит",
-            "description": "Полный доступ ко всем моделям и генерации картинок без ограничений.",
+            "description": "Все модели и генерация картинок без ограничений.",
             "image_limit": 999999,
             "quotas": {
                 "standard": 999999999,
@@ -380,10 +390,10 @@ def build_plans(cfg: dict) -> dict:
 
 
 CURATED_MODELS = [
+    {"id": "claude-sonnet-5.5", "label": "Sonnet 5.5", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
     {"id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
     {"id": "glm-5.3-flash", "label": "GLM 5.3 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
-    {"id": "claude-sonnet-5.5", "label": "Claude Sonnet 5.5", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
-    {"id": "claude-opus-5.5", "label": "Claude Opus 5.5", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus", "is_image": False},
+    {"id": "claude-opus-5.5", "label": "Opus 5.5", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus", "is_image": False},
     {"id": "gpt-6-sol", "label": "GPT-6 Sol", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "basic_restricted", "is_image": False},
     {"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
     {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
@@ -406,18 +416,12 @@ SKIP_KEYWORDS = ("whisper", "tts-", "embedding", "moderation", "sora", "veo")
 
 MODELS_CACHE = {
     "ts": 0.0,
-    "key_hash": "",
+    "sig": "",
     "models": [],
     "image_models": [],
-    "last_status": "Не проверялось",
+    "status": "Не проверялось",
     "live_count": 0,
 }
-CACHE_TTL_SEC = 300
-
-
-def is_image_model_id(mid: str) -> bool:
-    low = mid.lower()
-    return any(k in low for k in IMAGE_KEYWORDS)
 
 
 def classify_model(mid: str) -> dict:
@@ -425,8 +429,7 @@ def classify_model(mid: str) -> dict:
     for item in CURATED_MODELS:
         if item["id"].lower() == low:
             return dict(item)
-
-    if is_image_model_id(mid):
+    if any(k in low for k in IMAGE_KEYWORDS):
         return {"id": mid, "label": mid, "group": "Картинки", "min_plan": "basic", "quota_bucket": "standard", "is_image": True}
     if "deepseek" in low and "4.1" in low and "flash" in low:
         return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False}
@@ -458,39 +461,36 @@ def classify_model(mid: str) -> dict:
 def fetch_models(cfg: dict, force: bool = False):
     api_url = (cfg.get("api_base_url") or "").rstrip("/")
     api_key = (cfg.get("api_key") or "").strip()
-    cache_sig = f"{api_url}|{api_key}"
+    sig = f"{api_url}|{api_key}"
     now = time.time()
 
-    if not force and MODELS_CACHE["models"] and MODELS_CACHE["key_hash"] == cache_sig and (now - MODELS_CACHE["ts"] < CACHE_TTL_SEC):
+    if not force and MODELS_CACHE["models"] and MODELS_CACHE["sig"] == sig and (now - MODELS_CACHE["ts"] < 300):
         return MODELS_CACHE["models"], MODELS_CACHE["image_models"]
 
     base_map = {m["id"]: dict(m) for m in CURATED_MODELS}
     image_models = []
-    default_img = (cfg.get("image_model") or "gpt-image-1").strip()
-    if default_img:
-        image_models.append({"id": default_img, "label": default_img})
+    def_img = (cfg.get("image_model") or "gpt-image-1").strip()
+    if def_img:
+        image_models.append({"id": def_img, "label": def_img})
 
     live_count = 0
-    status_msg = "Ключ не указан — используются встроенные модели"
+    status = "Ключ не задан — показаны базовые модели"
 
     if api_key and api_url:
         try:
-            resp = requests.get(
+            r = requests.get(
                 f"{api_url}/models",
                 headers={"Authorization": f"Bearer {api_key}", "x-api-key": api_key},
                 timeout=6,
             )
-            if resp.ok:
-                payload = resp.json()
-                raw_list = payload.get("data", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+            if r.ok:
+                payload = r.json()
+                raw = payload.get("data", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
                 live_chat = {}
                 seen_img = {x["id"] for x in image_models}
-                for item in raw_list:
+                for item in raw:
                     mid = item.get("id") if isinstance(item, dict) else str(item)
-                    if not mid:
-                        continue
-                    low = mid.lower()
-                    if any(sk in low for sk in SKIP_KEYWORDS):
+                    if not mid or any(sk in mid.lower() for sk in SKIP_KEYWORDS):
                         continue
                     live_count += 1
                     meta = classify_model(mid)
@@ -504,31 +504,30 @@ def fetch_models(cfg: dict, force: bool = False):
                     if k not in live_chat:
                         live_chat[k] = v
                 base_map = live_chat
-                status_msg = f"OK • загружено моделей из ключа: {live_count}"
+                status = f"OK • моделей из ключа: {live_count}"
             else:
-                status_msg = f"Ошибка шлюза HTTP {resp.status_code}"
+                status = f"Ошибка шлюза HTTP {r.status_code}"
         except Exception as exc:
-            status_msg = f"Ошибка соединения: {str(exc)[:100]}"
+            status = f"Ошибка связи: {str(exc)[:90]}"
 
-    # Гарантируем популярные image-варианты в выпадающем списке картинок
-    for fallback_img in ("gpt-image-1", "dall-e-3", "flux", "imagen-3"):
-        if not any(x["id"] == fallback_img for x in image_models):
-            image_models.append({"id": fallback_img, "label": fallback_img})
+    for fb in ("gpt-image-1", "dall-e-3", "flux", "imagen-3"):
+        if not any(x["id"] == fb for x in image_models):
+            image_models.append({"id": fb, "label": fb})
 
     chat_models = list(base_map.values())
     MODELS_CACHE.update({
         "ts": now,
-        "key_hash": cache_sig,
+        "sig": sig,
         "models": chat_models,
         "image_models": image_models,
-        "last_status": status_msg,
+        "status": status,
         "live_count": live_count,
     })
     return chat_models, image_models
 
 
 # ============================================================
-# Хелперы авторизации, прав и квот
+# Авторизация, права и квоты
 # ============================================================
 
 def today_str() -> str:
@@ -573,38 +572,35 @@ def admin_required(fn):
     def wrapper(*args, **kwargs):
         user = current_user()
         if not user or not user["is_admin"]:
-            return jsonify({"error": "Доступ запрещён: требуются права администратора"}), 403
+            return jsonify({"error": "Доступ только для администратора"}), 403
         return fn(user, *args, **kwargs)
     return wrapper
 
 
-def plan_rank(plan_id: str) -> int:
-    return {"basic": 1, "plus": 2, "pro": 3, "admin": 99}.get(plan_id, 1)
+def plan_rank(p: str) -> int:
+    return {"basic": 1, "plus": 2, "pro": 3, "admin": 99}.get(p, 1)
 
 
-def is_model_allowed(model_meta: dict, user: dict) -> bool:
+def is_model_allowed(meta: dict, user: dict) -> bool:
     if user.get("is_admin") and user.get("plan") == "admin":
         return True
-    return plan_rank(user.get("plan", "basic")) >= plan_rank(model_meta.get("min_plan", "pro"))
+    return plan_rank(user.get("plan", "basic")) >= plan_rank(meta.get("min_plan", "pro"))
 
 
-def get_model_quota(model_meta: dict, user: dict, plans: dict) -> int:
+def get_model_quota(meta: dict, user: dict, plans: dict) -> int:
     if user.get("is_admin") and user.get("plan") == "admin":
         return 999999999
     eff = user.get("plan", "basic")
     if eff == "admin":
         eff = "pro"
     p = plans.get(eff, plans["basic"])
-    return p["quotas"].get(model_meta.get("quota_bucket", "standard"), p["quotas"]["standard"])
+    return p["quotas"].get(meta.get("quota_bucket", "standard"), p["quotas"]["standard"])
 
 
 def get_usage_map(user_id: str) -> dict:
     db = get_db()
     try:
-        rows = db.fetchall(
-            "SELECT model_id, tokens_used FROM token_usage WHERE user_id = ? AND day = ?",
-            (user_id, today_str()),
-        )
+        rows = db.fetchall("SELECT model_id, tokens_used FROM token_usage WHERE user_id = ? AND day = ?", (user_id, today_str()))
         return {r["model_id"]: int(r["tokens_used"]) for r in rows}
     finally:
         db.close()
@@ -630,10 +626,7 @@ def add_token_usage(user_id: str, model_id: str, tokens: int):
 def get_image_usage(user_id: str) -> int:
     db = get_db()
     try:
-        row = db.fetchone(
-            "SELECT count_used FROM image_usage WHERE user_id = ? AND day = ?",
-            (user_id, today_str()),
-        )
+        row = db.fetchone("SELECT count_used FROM image_usage WHERE user_id = ? AND day = ?", (user_id, today_str()))
         return int(row["count_used"]) if row else 0
     finally:
         db.close()
@@ -657,17 +650,15 @@ def add_image_usage(user_id: str, inc: int = 1):
 
 
 def estimate_tokens(messages: list, reply_text: str = "") -> int:
-    total_chars = sum(len(str(m.get("content", ""))) for m in messages) + len(reply_text)
-    return max(25, int(total_chars / 3.2) + len(messages) * 35)
+    chars = sum(len(str(m.get("content", ""))) for m in messages) + len(reply_text)
+    return max(25, int(chars / 3.2) + len(messages) * 35)
 
 
 def mask_secret(val: str) -> str:
     s = (val or "").strip()
     if not s:
         return ""
-    if len(s) <= 10:
-        return "*" * len(s)
-    return f"{s[:6]}...{s[-4:]}"
+    return ("*" * len(s)) if len(s) <= 10 else f"{s[:6]}...{s[-4:]}"
 
 
 def extract_image_from_chat_json(res_json: dict):
@@ -675,17 +666,13 @@ def extract_image_from_chat_json(res_json: dict):
     if not choices:
         return None
     msg = choices[0].get("message") or {}
-
-    # Вариант 1: OpenRouter/OpenAI поле images
     if isinstance(msg.get("images"), list) and msg["images"]:
         first = msg["images"][0]
         if isinstance(first, dict):
             url = (first.get("image_url") or {}).get("url") or first.get("url")
             if url:
                 return url
-
     content = msg.get("content")
-    # Вариант 2: список мультимодальных блоков
     if isinstance(content, list):
         for blk in content:
             if isinstance(blk, dict):
@@ -696,8 +683,6 @@ def extract_image_from_chat_json(res_json: dict):
                 if blk.get("b64_json"):
                     return f"data:image/png;base64,{blk['b64_json']}"
         content = "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
-
-    # Вариант 3: Markdown или data-URI в тексте
     if isinstance(content, str):
         m_data = re.search(r"(data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)", content)
         if m_data:
@@ -712,7 +697,7 @@ init_db()
 
 
 # ============================================================
-# Авторизация и основной API
+# Маршруты API
 # ============================================================
 
 @app.route("/")
@@ -728,16 +713,13 @@ def auth_login():
     password = data.get("password") or ""
     if not email or not password:
         return jsonify({"error": "Введите почту и пароль"}), 400
-
     db = get_db()
     try:
         row = db.fetchone("SELECT * FROM users WHERE lower(email) = ?", (email.lower(),))
     finally:
         db.close()
-
     if not row or not check_password_hash(row["password_hash"], password):
         return jsonify({"error": "Неверная почта или пароль"}), 401
-
     session["user_id"] = row["id"]
     return jsonify({"ok": True})
 
@@ -748,12 +730,10 @@ def auth_register():
     data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").strip()
     password = data.get("password") or ""
-
-    if not email or "@" not in email or "." not in email.split("@")[-1]:
+    if not email or "@" not in email:
         return jsonify({"error": "Введите корректный email"}), 400
     if len(password) < 6:
         return jsonify({"error": "Пароль должен быть не короче 6 символов"}), 400
-
     db = get_db()
     try:
         existing = db.fetchone("SELECT * FROM users WHERE lower(email) = ?", (email.lower(),))
@@ -761,8 +741,7 @@ def auth_register():
             if is_owner(email) and check_password_hash(existing["password_hash"], password):
                 session["user_id"] = existing["id"]
                 return jsonify({"ok": True})
-            return jsonify({"error": "Аккаунт с такой почтой уже существует. Используйте «Вход»."}), 409
-
+            return jsonify({"error": "Почта уже зарегистрирована. Нажмите «Вход»."}), 409
         uid = str(uuid.uuid4())
         db.execute(
             "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -771,7 +750,6 @@ def auth_register():
         db.commit()
     finally:
         db.close()
-
     session["user_id"] = uid
     return jsonify({"ok": True})
 
@@ -786,7 +764,7 @@ def auth_logout():
 def api_bootstrap():
     user = current_user()
     if not user:
-        return jsonify({"authenticated": False})
+        return jsonify({"authenticated": False, "version": APP_VERSION})
 
     cfg = get_settings()
     plans = build_plans(cfg)
@@ -796,14 +774,11 @@ def api_bootstrap():
 
     enriched = []
     for m in chat_models:
-        allowed = is_model_allowed(m, user)
-        quota = get_model_quota(m, user, plans)
-        used = 0 if unlimited else usage_map.get(m["id"], 0)
         enriched.append({
             **m,
-            "allowed": allowed,
-            "used_tokens": used,
-            "quota_tokens": quota,
+            "allowed": is_model_allowed(m, user),
+            "used_tokens": 0 if unlimited else usage_map.get(m["id"], 0),
+            "quota_tokens": get_model_quota(m, user, plans),
             "unlimited": unlimited,
         })
 
@@ -811,11 +786,10 @@ def api_bootstrap():
     if user["is_admin"]:
         visible_plans.append(plans["admin"])
 
-    eff_plan = plans.get(user["plan"], plans["basic"])
-    img_used = 0 if unlimited else get_image_usage(user["id"])
-
+    eff = plans.get(user["plan"], plans["basic"])
     return jsonify({
         "authenticated": True,
+        "version": APP_VERSION,
         "user": {
             "id": user["id"],
             "email": user["email"],
@@ -828,8 +802,8 @@ def api_bootstrap():
         "image_models": image_models,
         "default_image_model": cfg.get("image_model", "gpt-image-1"),
         "image_quota": {
-            "used": img_used,
-            "limit": eff_plan["image_limit"],
+            "used": 0 if unlimited else get_image_usage(user["id"]),
+            "limit": eff["image_limit"],
             "unlimited": unlimited,
         },
         "tbank": {
@@ -837,7 +811,6 @@ def api_bootstrap():
             "recipient": cfg.get("tbank_recipient", "Fed ai • Т-Банк"),
             "auto_approve": cfg.get("auto_approve_payments") == "1",
         },
-        "has_api_key": bool((cfg.get("api_key") or "").strip()),
     })
 
 
@@ -845,62 +818,47 @@ def api_bootstrap():
 @login_required
 def api_pay_tbank(user):
     data = request.get_json(silent=True) or {}
-    target_plan = (data.get("plan") or "").strip().lower()
+    target = (data.get("plan") or "").strip().lower()
     comment = (data.get("comment") or "").strip()[:120]
 
-    if target_plan == "basic":
+    if target == "basic":
         db = get_db()
         try:
             db.execute("UPDATE users SET plan = 'basic' WHERE id = ?", (user["id"],))
             db.commit()
         finally:
             db.close()
-        return jsonify({"ok": True, "status": "approved", "message": "Тариф переключён на Basic."})
+        return jsonify({"ok": True, "message": "Тариф переключён на Basic."})
 
-    if target_plan not in ("plus", "pro"):
+    if target not in ("plus", "pro"):
         return jsonify({"error": "Некорректный тариф"}), 400
 
     cfg = get_settings()
     plans = build_plans(cfg)
-    amount = plans[target_plan]["price_rub"]
-    auto_approve = cfg.get("auto_approve_payments") == "1"
-    status = "approved" if auto_approve else "pending"
+    auto = cfg.get("auto_approve_payments") == "1"
+    status = "approved" if auto else "pending"
 
     db = get_db()
     try:
         db.execute(
             "INSERT INTO payments (id, user_id, email, plan, amount_rub, comment, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                str(uuid.uuid4()),
-                user["id"],
-                user["email"],
-                target_plan,
-                amount,
-                comment,
-                status,
-                datetime.now(timezone.utc).isoformat(),
-            ),
+            (str(uuid.uuid4()), user["id"], user["email"], target, plans[target]["price_rub"], comment, status, datetime.now(timezone.utc).isoformat()),
         )
-        if auto_approve:
-            db.execute("UPDATE users SET plan = ? WHERE id = ?", (target_plan, user["id"]))
+        if auto:
+            db.execute("UPDATE users SET plan = ? WHERE id = ?", (target, user["id"]))
         db.commit()
     finally:
         db.close()
 
-    if auto_approve:
-        return jsonify({"ok": True, "status": "approved", "message": f"Тариф {target_plan.upper()} активирован!"})
-    return jsonify({
-        "ok": True,
-        "status": "pending",
-        "message": "Заявка отправлена администратору! Тариф активируется сразу после подтверждения перевода.",
-    })
+    msg = f"Тариф {target.upper()} активирован!" if auto else "Заявка отправлена! Админ подтвердит перевод и тариф включится."
+    return jsonify({"ok": True, "status": status, "message": msg})
 
 
 @app.route("/api/chat", methods=["POST"])
 @login_required
 def api_chat(user):
     data = request.get_json(silent=True) or {}
-    model_id = (data.get("model") or "deepseek-v4.1-flash").strip()
+    model_id = (data.get("model") or "claude-sonnet-5.5").strip()
     messages = data.get("messages") or []
     if not messages:
         return jsonify({"error": "Пустое сообщение"}), 400
@@ -908,22 +866,17 @@ def api_chat(user):
     cfg = get_settings()
     plans = build_plans(cfg)
     chat_models, _ = fetch_models(cfg, force=False)
-    models_map = {m["id"]: m for m in chat_models}
-    model_meta = models_map.get(model_id, classify_model(model_id))
+    model_meta = next((m for m in chat_models if m["id"] == model_id), classify_model(model_id))
 
     if not is_model_allowed(model_meta, user):
-        return jsonify({
-            "error": f"Модель «{model_meta['label']}» доступна начиная с тарифа {model_meta['min_plan'].upper()}."
-        }), 403
+        return jsonify({"error": f"Модель «{model_meta['label']}» доступна с тарифа {model_meta['min_plan'].upper()}."}), 403
 
     unlimited = bool(user["is_admin"] and user["plan"] == "admin")
     quota = get_model_quota(model_meta, user, plans)
     used_before = get_usage_map(user["id"]).get(model_id, 0)
 
     if not unlimited and used_before >= quota:
-        return jsonify({
-            "error": f"Квота токенов для «{model_meta['label']}» исчерпана ({used_before:,} / {quota:,}). Сброс в 00:00 UTC."
-        }), 429
+        return jsonify({"error": f"Квота для «{model_meta['label']}» исчерпана ({used_before:,} / {quota:,})."}), 429
 
     api_key = (cfg.get("api_key") or "").strip()
     api_url = (cfg.get("api_base_url") or "").rstrip("/")
@@ -933,32 +886,22 @@ def api_chat(user):
 
     if api_key and api_url:
         try:
-            resp = requests.post(
+            r = requests.post(
                 f"{api_url}/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "x-api-key": api_key,
-                    "Content-Type": "application/json",
-                },
+                headers={"Authorization": f"Bearer {api_key}", "x-api-key": api_key, "Content-Type": "application/json"},
                 json={"model": model_id, "messages": messages},
                 timeout=75,
             )
-            if not resp.ok:
-                return jsonify({"error": f"Ошибка шлюза ({resp.status_code}): {resp.text[:260]}"}), 502
-
-            res_json = resp.json()
-            image_url = extract_image_from_chat_json(res_json)
-
-            if "choices" in res_json and res_json["choices"]:
-                c = res_json["choices"][0].get("message", {}).get("content", "")
-                if isinstance(c, list):
-                    reply_text = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
-                else:
-                    reply_text = str(c or "")
-            elif "content" in res_json and isinstance(res_json["content"], list):
-                reply_text = "".join(b.get("text", "") for b in res_json["content"] if b.get("type") == "text")
-
-            uobj = res_json.get("usage") or {}
+            if not r.ok:
+                return jsonify({"error": f"Ошибка шлюза ({r.status_code}): {r.text[:240]}"}), 502
+            j = r.json()
+            image_url = extract_image_from_chat_json(j)
+            if "choices" in j and j["choices"]:
+                c = j["choices"][0].get("message", {}).get("content", "")
+                reply_text = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text") if isinstance(c, list) else str(c or "")
+            elif "content" in j and isinstance(j["content"], list):
+                reply_text = "".join(b.get("text", "") for b in j["content"] if b.get("type") == "text")
+            uobj = j.get("usage") or {}
             if "total_tokens" in uobj:
                 actual_tokens = int(uobj["total_tokens"])
             elif "input_tokens" in uobj or "output_tokens" in uobj:
@@ -966,11 +909,9 @@ def api_chat(user):
         except Exception as exc:
             return jsonify({"error": f"Сбой соединения со шлюзом: {exc}"}), 502
     else:
-        last_q = messages[-1].get("content", "")
         reply_text = (
-            f"[{model_meta['label']} • Статус: {user['plan'].upper()}]\n"
-            f"API-ключ ещё не указан. Откройте «Админ-панель → API и ключи» и вставьте ваш ключ шлюза.\n"
-            f"Ваш запрос: «{last_q}»"
+            f"[{model_meta['label']} • {user['plan'].upper()}]\n"
+            f"API-ключ ещё не вставлен. Откройте меню → Admin panel → «API-ключи» и сохраните ваш ключ."
         )
 
     spent = actual_tokens if (actual_tokens and actual_tokens > 0) else estimate_tokens(messages, reply_text)
@@ -978,9 +919,8 @@ def api_chat(user):
         add_token_usage(user["id"], model_id, spent)
 
     return jsonify({
-        "reply": reply_text or ("Готово!" if image_url else "Пустой ответ от модели."),
+        "reply": reply_text or ("Готово!" if image_url else "Пустой ответ."),
         "image_url": image_url,
-        "model": model_id,
         "used_tokens": 0 if unlimited else (used_before + spent),
         "quota_tokens": quota,
         "unlimited": unlimited,
@@ -996,35 +936,28 @@ def api_generate_image(user):
     if size not in ("1024x1024", "1024x1792", "1792x1024"):
         size = "1024x1024"
     if not prompt:
-        return jsonify({"error": "Опишите, какую картинку нужно сгенерировать"}), 400
+        return jsonify({"error": "Введите описание картинки"}), 400
 
     cfg = get_settings()
     plans = build_plans(cfg)
     unlimited = bool(user["is_admin"] and user["plan"] == "admin")
-    eff_plan = plans.get(user["plan"], plans["basic"])
-    img_limit = eff_plan["image_limit"]
+    eff = plans.get(user["plan"], plans["basic"])
+    img_limit = eff["image_limit"]
     img_used = get_image_usage(user["id"])
 
     if not unlimited and img_used >= img_limit:
-        return jsonify({"error": f"Дневной лимит генерации картинок исчерпан ({img_used}/{img_limit})."}), 429
+        return jsonify({"error": f"Лимит картинок исчерпан ({img_used}/{img_limit})."}), 429
 
     api_key = (cfg.get("api_key") or "").strip()
     api_url = (cfg.get("api_base_url") or "").rstrip("/")
     img_model = (data.get("model") or cfg.get("image_model") or "gpt-image-1").strip()
-
     if not api_key or not api_url:
-        return jsonify({"error": "API-ключ не задан. Добавьте его в «Админ-панель → API и ключи»."}), 400
+        return jsonify({"error": "Сначала добавьте API-ключ в Admin panel."}), 400
 
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "x-api-key": api_key,
-        "Content-Type": "application/json",
-    }
-
+    headers = {"Authorization": f"Bearer {api_key}", "x-api-key": api_key, "Content-Type": "application/json"}
     image_url = None
     last_err = ""
 
-    # Шаг 1: стандартный OpenAI-совместимый эндпоинт /images/generations
     try:
         r = requests.post(
             f"{api_url}/images/generations",
@@ -1033,42 +966,32 @@ def api_generate_image(user):
             timeout=90,
         )
         if r.ok:
-            j = r.json()
-            items = j.get("data") or []
+            items = (r.json().get("data") or [])
             if items:
-                if items[0].get("url"):
-                    image_url = items[0]["url"]
-                elif items[0].get("b64_json"):
-                    image_url = f"data:image/png;base64,{items[0]['b64_json']}"
+                image_url = items[0].get("url") or (f"data:image/png;base64,{items[0]['b64_json']}" if items[0].get("b64_json") else None)
         else:
-            last_err = f"HTTP {r.status_code}: {r.text[:200]}"
+            last_err = f"HTTP {r.status_code}: {r.text[:180]}"
     except Exception as exc:
         last_err = str(exc)
 
-    # Шаг 2: fallback через /chat/completions для шлюзов, генерирующих картинки через чат-модели
     if not image_url:
         try:
             r2 = requests.post(
                 f"{api_url}/chat/completions",
                 headers=headers,
-                json={
-                    "model": img_model,
-                    "messages": [{"role": "user", "content": f"Generate an image ({size}): {prompt}"}],
-                },
+                json={"model": img_model, "messages": [{"role": "user", "content": f"Generate an image ({size}): {prompt}"}]},
                 timeout=90,
             )
             if r2.ok:
                 image_url = extract_image_from_chat_json(r2.json())
             elif not last_err:
-                last_err = f"HTTP {r2.status_code}: {r2.text[:200]}"
+                last_err = f"HTTP {r2.status_code}: {r2.text[:180]}"
         except Exception as exc:
             if not last_err:
                 last_err = str(exc)
 
     if not image_url:
-        return jsonify({
-            "error": f"Модель «{img_model}» на этом шлюзе не вернула картинку ({last_err or 'проверьте имя image-модели в админке'})."
-        }), 502
+        return jsonify({"error": f"Модель «{img_model}» не вернула картинку ({last_err or 'проверьте модель картинок в Admin panel'})."}), 502
 
     if not unlimited:
         add_image_usage(user["id"], 1)
@@ -1105,26 +1028,20 @@ def api_admin_state(admin_user):
 
     safe_cfg = dict(cfg)
     safe_cfg["api_key_masked"] = mask_secret(cfg.get("api_key", ""))
-    safe_cfg["api_key"] = ""  # Не передаём сырой ключ в HTML по умолчанию; вводится только при обновлении
+    safe_cfg["api_key"] = ""
 
     active_url = get_active_db_url()
-    db_masked = ""
+    db_label = DEFAULT_SQLITE_PATH
     if active_url:
         p = urlparse(active_url)
-        db_masked = f"{p.scheme}://{p.hostname or ''}:{p.port or ''}{p.path or ''}"
+        db_label = f"{p.scheme}://{p.hostname or ''}{p.path or ''}"
 
     return jsonify({
         "users": users,
         "payments": payments,
         "settings": safe_cfg,
-        "db_info": {
-            "engine": db_kind,
-            "connected_url_masked": db_masked or DEFAULT_SQLITE_PATH,
-        },
-        "cache_info": {
-            "status": MODELS_CACHE["last_status"],
-            "live_count": MODELS_CACHE["live_count"],
-        },
+        "db_info": {"engine": db_kind, "label": db_label},
+        "cache_info": {"status": MODELS_CACHE["status"], "live_count": MODELS_CACHE["live_count"]},
     })
 
 
@@ -1137,71 +1054,39 @@ def api_admin_settings(admin_user):
     if "api_base_url" in data:
         url = (data.get("api_base_url") or "").strip().rstrip("/")
         if url and not url.startswith(("http://", "https://")):
-            return jsonify({"error": "API Base URL должен начинаться с http:// или https://"}), 400
+            return jsonify({"error": "url-base должен начинаться с https:// или http://"}), 400
         if url:
             updates["api_base_url"] = url
 
-    # Ключ обновляем, только если поле непустое (или явно запрошена очистка)
-    if data.get("clear_api_key"):
-        updates["api_key"] = ""
-    elif (data.get("api_key") or "").strip():
+    if (data.get("api_key") or "").strip():
         updates["api_key"] = data["api_key"].strip()
 
-    for field in (
-        "image_model",
-        "tbank_phone",
-        "tbank_recipient",
-        "price_plus",
-        "price_pro",
-        "quota_basic_standard",
-        "quota_basic_restricted",
-        "quota_plus_standard",
-        "quota_plus_opus",
-        "quota_plus_astra",
-        "quota_plus_carbon",
-        "quota_pro_standard",
-        "quota_pro_fable",
-        "img_limit_basic",
-        "img_limit_plus",
-        "img_limit_pro",
+    for f in (
+        "image_model", "tbank_phone", "tbank_recipient", "price_plus", "price_pro",
+        "quota_basic_standard", "quota_basic_restricted", "quota_plus_standard",
+        "quota_plus_opus", "quota_plus_astra", "quota_plus_carbon",
+        "quota_pro_standard", "quota_pro_fable", "img_limit_basic", "img_limit_plus", "img_limit_pro",
     ):
-        if field in data and data[field] is not None:
-            val = str(data[field]).strip()
-            if val != "":
-                updates[field] = val
+        if f in data and data[f] is not None and str(data[f]).strip() != "":
+            updates[f] = str(data[f]).strip()
 
     if "auto_approve_payments" in data:
         updates["auto_approve_payments"] = "1" if data["auto_approve_payments"] else "0"
 
     if updates:
         set_settings(updates)
-        # Сбрасываем кэш моделей при смене ключа или адреса
-        if "api_key" in updates or "api_base_url" in updates or "image_model" in updates:
+        if any(k in updates for k in ("api_key", "api_base_url", "image_model")):
             MODELS_CACHE["ts"] = 0.0
+            fetch_models(get_settings(), force=True)
 
-    cfg = get_settings()
-    if "api_key" in updates or "api_base_url" in updates:
-        fetch_models(cfg, force=True)
-
-    return jsonify({
-        "ok": True,
-        "message": "Настройки сохранены!",
-        "cache_status": MODELS_CACHE["last_status"],
-    })
+    return jsonify({"ok": True, "message": "Настройки сохранены!", "cache_status": MODELS_CACHE["status"]})
 
 
 @app.route("/api/admin/refresh-models", methods=["POST"])
 @admin_required
 def api_admin_refresh_models(admin_user):
-    cfg = get_settings()
-    models, img_models = fetch_models(cfg, force=True)
-    return jsonify({
-        "ok": True,
-        "status": MODELS_CACHE["last_status"],
-        "live_count": MODELS_CACHE["live_count"],
-        "chat_models_count": len(models),
-        "image_models_count": len(img_models),
-    })
+    fetch_models(get_settings(), force=True)
+    return jsonify({"ok": True, "status": MODELS_CACHE["status"]})
 
 
 @app.route("/api/admin/set-user", methods=["POST"])
@@ -1217,39 +1102,28 @@ def api_admin_set_user(admin_user):
         row = db.fetchone("SELECT * FROM users WHERE lower(email) = ?", (target_email,))
         if not row:
             return jsonify({"error": "Пользователь не найден"}), 404
-
-        target_is_owner = is_owner(row["email"])
-        if target_is_owner and not admin_user["is_owner"]:
-            return jsonify({"error": "Нельзя изменять аккаунт главного владельца"}), 403
+        target_owner = is_owner(row["email"])
+        if target_owner and not admin_user["is_owner"]:
+            return jsonify({"error": "Нельзя менять аккаунт главного владельца"}), 403
 
         plan_to_set = (new_plan or row["plan"]).strip().lower()
         if plan_to_set not in ("basic", "plus", "pro", "admin"):
             return jsonify({"error": "Некорректный тариф"}), 400
 
         if new_is_admin is None:
-            admin_flag = 1 if (row["is_admin"] or target_is_owner or plan_to_set == "admin") else 0
+            admin_flag = 1 if (row["is_admin"] or target_owner or plan_to_set == "admin") else 0
         else:
-            admin_flag = 1 if (bool(new_is_admin) or target_is_owner) else 0
+            admin_flag = 1 if (bool(new_is_admin) or target_owner) else 0
 
-        # Если права админа сняты, статус admin тоже снимается до pro
         if not admin_flag and plan_to_set == "admin":
             plan_to_set = "pro"
 
-        db.execute(
-            "UPDATE users SET plan = ?, is_admin = ? WHERE id = ?",
-            (plan_to_set, admin_flag, row["id"]),
-        )
+        db.execute("UPDATE users SET plan = ?, is_admin = ? WHERE id = ?", (plan_to_set, admin_flag, row["id"]))
         db.commit()
     finally:
         db.close()
 
-    return jsonify({
-        "ok": True,
-        "email": target_email,
-        "plan": plan_to_set,
-        "is_admin": bool(admin_flag),
-        "message": f"Обновлено: {target_email} → {plan_to_set.upper()}" + (" (Админ)" if admin_flag else ""),
-    })
+    return jsonify({"ok": True, "message": f"{target_email} → {plan_to_set.upper()}" + (" (Админ)" if admin_flag else "")})
 
 
 @app.route("/api/admin/create-user", methods=["POST"])
@@ -1259,53 +1133,37 @@ def api_admin_create_user(admin_user):
     email = (data.get("email") or "").strip()
     password = data.get("password") or ""
     plan = (data.get("plan") or "basic").strip().lower()
-    make_admin = bool(data.get("is_admin"))
-
+    make_admin = bool(data.get("is_admin")) or (plan == "admin")
     if not email or "@" not in email:
         return jsonify({"error": "Введите корректный email"}), 400
     if len(password) < 6:
-        return jsonify({"error": "Пароль должен быть не короче 6 символов"}), 400
-    if plan not in ("basic", "plus", "pro", "admin"):
-        plan = "basic"
-    if plan == "admin":
-        make_admin = True
-
+        return jsonify({"error": "Пароль от 6 символов"}), 400
     db = get_db()
     try:
-        exists = db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (email.lower(),))
-        if exists:
-            return jsonify({"error": "Такой пользователь уже существует"}), 409
+        if db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (email.lower(),)):
+            return jsonify({"error": "Пользователь уже существует"}), 409
         db.execute(
             "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (
-                str(uuid.uuid4()),
-                email,
-                generate_password_hash(password),
-                plan,
-                1 if make_admin else 0,
-                datetime.now(timezone.utc).isoformat(),
-            ),
+            (str(uuid.uuid4()), email, generate_password_hash(password), plan if plan in ("basic", "plus", "pro", "admin") else "basic", 1 if make_admin else 0, datetime.now(timezone.utc).isoformat()),
         )
         db.commit()
     finally:
         db.close()
-
-    return jsonify({"ok": True, "message": f"Пользователь {email} создан"})
+    return jsonify({"ok": True, "message": f"Создан аккаунт {email}"})
 
 
 @app.route("/api/admin/delete-user", methods=["POST"])
 @admin_required
 def api_admin_delete_user(admin_user):
     data = request.get_json(silent=True) or {}
-    target_email = (data.get("email") or "").strip().lower()
-    if is_owner(target_email):
+    target = (data.get("email") or "").strip().lower()
+    if is_owner(target):
         return jsonify({"error": "Нельзя удалить главного владельца"}), 403
-    if target_email == admin_user["email"].lower():
-        return jsonify({"error": "Нельзя удалить самого себя"}), 400
-
+    if target == admin_user["email"].lower():
+        return jsonify({"error": "Нельзя удалить свой аккаунт"}), 400
     db = get_db()
     try:
-        row = db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (target_email,))
+        row = db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (target,))
         if not row:
             return jsonify({"error": "Пользователь не найден"}), 404
         db.execute("DELETE FROM token_usage WHERE user_id = ?", (row["id"],))
@@ -1314,24 +1172,24 @@ def api_admin_delete_user(admin_user):
         db.commit()
     finally:
         db.close()
-    return jsonify({"ok": True, "message": f"Аккаунт {target_email} удалён"})
+    return jsonify({"ok": True, "message": f"Удалён {target}"})
 
 
 @app.route("/api/admin/reset-usage", methods=["POST"])
 @admin_required
 def api_admin_reset_usage(admin_user):
     data = request.get_json(silent=True) or {}
-    target_email = (data.get("email") or admin_user["email"]).strip().lower()
+    target = (data.get("email") or admin_user["email"]).strip().lower()
     db = get_db()
     try:
-        row = db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (target_email,))
+        row = db.fetchone("SELECT id FROM users WHERE lower(email) = ?", (target,))
         if row:
             db.execute("DELETE FROM token_usage WHERE user_id = ? AND day = ?", (row["id"], today_str()))
             db.execute("DELETE FROM image_usage WHERE user_id = ? AND day = ?", (row["id"], today_str()))
             db.commit()
     finally:
         db.close()
-    return jsonify({"ok": True, "message": f"Расход квоты для {target_email} сброшен"})
+    return jsonify({"ok": True, "message": f"Квота сброшена для {target}"})
 
 
 @app.route("/api/admin/payment-action", methods=["POST"])
@@ -1342,21 +1200,18 @@ def api_admin_payment_action(admin_user):
     action = (data.get("action") or "").strip().lower()
     if action not in ("approve", "reject"):
         return jsonify({"error": "Некорректное действие"}), 400
-
     db = get_db()
     try:
         pay = db.fetchone("SELECT * FROM payments WHERE id = ?", (pid,))
         if not pay:
             return jsonify({"error": "Заявка не найдена"}), 404
-        new_status = "approved" if action == "approve" else "rejected"
-        db.execute("UPDATE payments SET status = ? WHERE id = ?", (new_status, pid))
+        db.execute("UPDATE payments SET status = ? WHERE id = ?", ("approved" if action == "approve" else "rejected", pid))
         if action == "approve":
             db.execute("UPDATE users SET plan = ? WHERE id = ?", (pay["plan"], pay["user_id"]))
         db.commit()
     finally:
         db.close()
-
-    return jsonify({"ok": True, "message": "Оплата подтверждена, тариф выдан" if action == "approve" else "Заявка отклонена"})
+    return jsonify({"ok": True, "message": "Оплата подтверждена!" if action == "approve" else "Заявка отклонена."})
 
 
 @app.route("/api/admin/database", methods=["POST"])
@@ -1364,11 +1219,9 @@ def api_admin_payment_action(admin_user):
 def api_admin_database(admin_user):
     data = request.get_json(silent=True) or {}
     new_url = (data.get("database_url") or "").strip()
-
     if new_url and not new_url.startswith(("postgres://", "postgresql://", "sqlite://")):
-        return jsonify({"error": "Поддерживаются строки вида postgresql://... или пустое поле (встроенный SQLite)"}), 400
+        return jsonify({"error": "Укажите postgresql://... или оставьте пустым для SQLite"}), 400
 
-    # Читаем текущие данные перед переключением, чтобы мигрировать пользователей и настройки
     old_db = get_db()
     try:
         old_users = old_db.fetchall("SELECT * FROM users")
@@ -1381,11 +1234,7 @@ def api_admin_database(admin_user):
         create_tables(test_db)
         for u in old_users:
             test_db.execute(
-                """
-                INSERT INTO users (id, email, password_hash, plan, is_admin, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(email) DO NOTHING
-                """,
+                "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
                 (u["id"], u["email"], u["password_hash"], u["plan"], u["is_admin"], u["created_at"]),
             )
         for s in old_settings:
@@ -1398,17 +1247,12 @@ def api_admin_database(admin_user):
         engine = test_db.kind
         test_db.close()
     except Exception as exc:
-        return jsonify({"error": f"Не удалось подключиться к базе: {exc}"}), 400
+        return jsonify({"error": f"Ошибка подключения к БД: {exc}"}), 400
 
     cfg = load_runtime_config()
     cfg["database_url"] = new_url
     save_runtime_config(cfg)
-
-    return jsonify({
-        "ok": True,
-        "engine": engine,
-        "message": f"База данных успешно подключена ({engine.upper()}), аккаунты и настройки перенесены!",
-    })
+    return jsonify({"ok": True, "message": f"База подключена ({engine.upper()}), данные перенесены!"})
 
 
 @app.route("/api/admin/backup", methods=["GET"])
@@ -1435,64 +1279,23 @@ def api_admin_backup(admin_user):
 @admin_required
 def api_admin_restore(admin_user):
     data = request.get_json(silent=True) or {}
-    users = data.get("users") or []
-    settings_rows = data.get("settings") or []
-    payments = data.get("payments") or []
-
     db = get_db()
     try:
-        for u in users:
-            if not u.get("email") or not u.get("password_hash"):
-                continue
-            db.execute(
-                """
-                INSERT INTO users (id, email, password_hash, plan, is_admin, created_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(email) DO UPDATE SET
-                  plan = excluded.plan,
-                  is_admin = excluded.is_admin
-                """,
-                (
-                    u.get("id") or str(uuid.uuid4()),
-                    u["email"],
-                    u["password_hash"],
-                    u.get("plan", "basic"),
-                    1 if (u.get("is_admin") or is_owner(u["email"])) else 0,
-                    u.get("created_at") or datetime.now(timezone.utc).isoformat(),
-                ),
-            )
-        for s in settings_rows:
+        for u in (data.get("users") or []):
+            if u.get("email") and u.get("password_hash"):
+                db.execute(
+                    "INSERT INTO users (id, email, password_hash, plan, is_admin, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET plan = excluded.plan, is_admin = excluded.is_admin",
+                    (u.get("id") or str(uuid.uuid4()), u["email"], u["password_hash"], u.get("plan", "basic"), 1 if (u.get("is_admin") or is_owner(u["email"])) else 0, u.get("created_at") or datetime.now(timezone.utc).isoformat()),
+                )
+        for s in (data.get("settings") or []):
             if s.get("key") is not None:
-                db.execute(
-                    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    (s["key"], str(s.get("value", ""))),
-                )
-        for p in payments:
-            if p.get("id"):
-                db.execute(
-                    """
-                    INSERT INTO payments (id, user_id, email, plan, amount_rub, comment, status, created_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO NOTHING
-                    """,
-                    (
-                        p["id"],
-                        p.get("user_id", ""),
-                        p.get("email", ""),
-                        p.get("plan", "plus"),
-                        int(p.get("amount_rub", 0)),
-                        p.get("comment", ""),
-                        p.get("status", "pending"),
-                        p.get("created_at") or datetime.now(timezone.utc).isoformat(),
-                    ),
-                )
+                db.execute("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", (s["key"], str(s.get("value", ""))))
         db.commit()
         ensure_owner_account(db)
     finally:
         db.close()
-
     MODELS_CACHE["ts"] = 0.0
-    return jsonify({"ok": True, "message": "Бэкап успешно восстановлен!"})
+    return jsonify({"ok": True, "message": "Бэкап восстановлен!"})
 
 
 if __name__ == "__main__":
