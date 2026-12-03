@@ -2262,9 +2262,9 @@ def run_web_search(query: str, max_results: int = 5) -> List[Dict[str, str]]:
     try:
         r = requests.post(
             "https://html.duckduckgo.com/html/",
-            data={"q": query},
+            data={"q": query, "kl": "ru-ru"},
             headers={"User-Agent": "Mozilla/5.0 (compatible; Fed.ai/1.0)"},
-            timeout=20,
+            timeout=10,
         )
         r.raise_for_status()
         page = r.text or ""
@@ -3850,6 +3850,8 @@ git_commit_push(message, paths?)         — атомарный коммит и 
 Формат вызова инструмента (строго так, один раз в конце сообщения):
 [[TOOL]]{{"name": "read_file", "args": {{"path": "app.py"}}}}[[/TOOL]]
 
+Категорически запрещено использовать DSML-разметку (<|DSML|...>, <｜DSML｜...>, теги invoke/parameter) или любые другие форматы вызовов инструментов. Вызов должен быть ровно одним JSON-объектом внутри [[TOOL]]...[[/TOOL]].
+
 Правила:
 1. Не выдумывай содержимое файлов — сначала читай их через read_file.
 2. Пиши полный, рабочий код без заглушек и «...». Никаких сокращений и TODO.
@@ -3872,32 +3874,68 @@ def studio_tree_summary(user_id: int, limit: int = 250) -> str:
 
 
 def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
+    """Парсит стандартный [[TOOL]]/JSON и DSML invoke/parameter вызовы."""
     if not text:
         return None
+
+    # 1. Стандартный формат Fed Code: [[TOOL]]{...}[[/TOOL]].
     match = re.search(r"\[\[TOOL\]\]\s*(\{.*?\})\s*\[\[/TOOL\]\]", text, re.S)
     if not match:
         match = re.search(r"\[\[TOOL\]\]\s*(\{.*?\})\s*$", text, re.S)
     if not match:
-        match = re.search(r"```(?:json)?\s*(\{\s*\"name\"\s*:\s*\".*?\"\s*,\s*\"args\".*?\})\s*```", text, re.S)
-    if not match:
-        return None
-    raw = match.group(1)
-    try:
-        data = json.loads(raw)
-    except Exception:
+        match = re.search(
+            r"```(?:json)?\s*(\{\s*\"name\"\s*:\s*\".*?\"\s*,\s*\"args\".*?\})\s*```",
+            text, re.S)
+    if match:
+        raw = match.group(1)
         try:
-            data = json.loads(raw.replace("'", '"'))
+            data = json.loads(raw)
         except Exception:
+            try:
+                data = json.loads(raw.replace("'", '"'))
+            except Exception:
+                return None
+        if not isinstance(data, dict) or not data.get("name"):
             return None
-    if not isinstance(data, dict) or not data.get("name"):
+        args = data.get("args") or data.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args)
+            except Exception:
+                args = {}
+        return {"name": str(data["name"]).strip(),
+                "args": args if isinstance(args, dict) else {}}
+
+    # 2. DSML от прокси-шлюзов:
+    # <|DSML|invoke name="read_file"><|DSML|parameter name="path">"app.py"</|DSML|parameter></|DSML|invoke>
+    dsml = re.search(
+        r"<[｜|]DSML[｜|]invoke\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</[｜|]DSML[｜|]invoke>",
+        text, re.S | re.I)
+    if not dsml:
         return None
-    args = data.get("args") or data.get("arguments") or {}
-    if isinstance(args, str):
+
+    name = dsml.group(1).strip()
+    body = dsml.group(2) or ""
+    t_args: Dict[str, Any] = {}
+    for pm in re.finditer(
+            r"<[｜|]DSML[｜|]parameter\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</[｜|]DSML[｜|]parameter>",
+            body, re.S | re.I):
+        p_key = pm.group(1).strip()
+        p_raw = pm.group(2).strip()
         try:
-            args = json.loads(args)
+            p_val = json.loads(p_raw)
         except Exception:
-            args = {}
-    return {"name": str(data["name"]).strip(), "args": args if isinstance(args, dict) else {}}
+            # Некоторые шлюзы отдают строку без JSON-кавычек — сохраняем как текст.
+            p_val = p_raw
+        if p_key == "args" and isinstance(p_val, dict):
+            t_args.update(p_val)
+        else:
+            t_args[p_key] = p_val
+
+    if name == "search_code" and "query" not in t_args and "string" in t_args:
+        t_args["query"] = t_args["string"]
+
+    return {"name": name, "args": t_args}
 
 
 def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[str, Any]:
