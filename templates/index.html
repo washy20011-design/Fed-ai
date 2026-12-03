@@ -13,7 +13,6 @@
       --muted: #666b78;
       --soft: #f4f5f8;
       --border: 2.5px solid #141414;
-      --thin: 1.5px solid #d5d9e2;
       --pill: 999px;
     }
 
@@ -28,7 +27,6 @@
     }
     button, select, input, textarea { touch-action: manipulation; font-family: inherit; }
 
-    /* Уведомления */
     .toast {
       position: fixed;
       top: 14px;
@@ -126,7 +124,7 @@
     .outline-btn.dark { background: var(--ink); color: #fff; }
     .outline-btn.danger { border-color: #b91c1c; color: #b91c1c; }
 
-    /* Главный экран — точь-в-точь как на эскизе */
+    /* Главный экран */
     .app {
       display: none;
       height: 100dvh;
@@ -211,7 +209,6 @@
     .admin-open-btn { display: none; }
     .admin-open-btn.show { display: block; }
 
-    /* Правая основная часть */
     .main {
       flex: 1;
       display: flex;
@@ -221,7 +218,6 @@
       background: #fff;
     }
 
-    /* Шапка: [☰]  ( Sonnet 5.5 )  [✎] */
     .topbar {
       display: flex;
       align-items: center;
@@ -247,7 +243,7 @@
     .model-pill-wrap {
       position: relative;
       flex: 1;
-      max-width: 260px;
+      max-width: 265px;
       display: flex;
       align-items: center;
     }
@@ -259,11 +255,11 @@
       border-radius: var(--pill);
       background: var(--red);
       color: var(--ink);
-      font-size: 18px;
+      font-size: 16.5px;
       font-weight: 800;
       text-align: center;
       text-align-last: center;
-      padding: 10px 30px 10px 18px;
+      padding: 10px 30px 10px 16px;
       cursor: pointer;
       outline: none;
     }
@@ -277,7 +273,6 @@
       color: var(--ink);
     }
 
-    /* Центр экрана: Новый Чат. */
     .content {
       flex: 1;
       overflow-y: auto;
@@ -285,18 +280,8 @@
       display: flex;
       flex-direction: column;
     }
-    .hero {
-      margin: auto;
-      text-align: center;
-      padding: 20px 10px;
-    }
-    .hero h1 {
-      margin: 0;
-      font-size: 42px;
-      line-height: 1.08;
-      font-weight: 900;
-      letter-spacing: -0.02em;
-    }
+    .hero { margin: auto; text-align: center; padding: 20px 10px; }
+    .hero h1 { margin: 0; font-size: 42px; line-height: 1.08; font-weight: 900; letter-spacing: -0.02em; }
 
     .messages {
       display: flex;
@@ -319,8 +304,10 @@
     .msg.assistant { align-self: flex-start; background: #fff; max-width: 100%; }
     .msg-meta { font-size: 11px; font-weight: 800; color: var(--muted); margin-bottom: 4px; }
     .gen-img { max-width: min(100%, 380px); border-radius: 14px; border: 2px solid var(--ink); margin-top: 8px; display: block; cursor: pointer; }
+    .att-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+    .att-badge { font-size: 11.5px; font-weight: 700; padding: 3px 8px; border-radius: var(--pill); border: 1.5px solid var(--ink); background: #fff; }
 
-    /* Низ: большая красная капсула [ +  Fed.ai  (→) ] */
+    /* Низ и предпросмотр вложений */
     .bottom-area {
       padding: 4px 16px 18px;
       max-width: 800px;
@@ -332,11 +319,47 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
       font-size: 12px;
       color: var(--muted);
       padding: 0 6px;
     }
+    .attach-preview {
+      display: none;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 8px;
+      padding: 6px 4px;
+    }
+    .attach-preview.show { display: flex; }
+    .attach-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border: 2px solid var(--ink);
+      border-radius: var(--pill);
+      background: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      max-width: 240px;
+    }
+    .attach-thumb {
+      width: 22px;
+      height: 22px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid var(--ink);
+    }
+    .attach-rm {
+      border: none;
+      background: transparent;
+      font-weight: 900;
+      cursor: pointer;
+      padding: 0 2px;
+      font-size: 14px;
+    }
+
     .tools-drawer {
       display: none;
       flex-wrap: wrap;
@@ -432,20 +455,9 @@
       position: relative;
     }
 
-    /* ============================================
-       ADMIN PANEL — ТОЧЬ-В-ТОЧЬ ПО ВАШЕМУ ЭСКИЗУ
-       ============================================ */
-    .admin-header {
-      position: relative;
-      text-align: center;
-      margin-bottom: 14px;
-    }
-    .admin-header h2 {
-      margin: 0;
-      font-size: 30px;
-      font-weight: 900;
-      letter-spacing: -0.02em;
-    }
+    /* Admin panel */
+    .admin-header { position: relative; text-align: center; margin-bottom: 14px; }
+    .admin-header h2 { margin: 0; font-size: 30px; font-weight: 900; letter-spacing: -0.02em; }
     .modal-close {
       position: absolute;
       right: 0;
@@ -460,7 +472,6 @@
       cursor: pointer;
     }
 
-    /* Двойная капсула Админ / Пользователи с диагональным разделением */
     .diag-toggle {
       position: relative;
       width: 100%;
@@ -481,12 +492,8 @@
       pointer-events: none;
       z-index: 1;
     }
-    .diag-toggle[data-active="admin"] .diag-fill {
-      clip-path: polygon(0 0, 56% 0, 44% 100%, 0 100%);
-    }
-    .diag-toggle[data-active="users"] .diag-fill {
-      clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%);
-    }
+    .diag-toggle[data-active="admin"] .diag-fill { clip-path: polygon(0 0, 56% 0, 44% 100%, 0 100%); }
+    .diag-toggle[data-active="users"] .diag-fill { clip-path: polygon(56% 0, 100% 0, 100% 100%, 44% 100%); }
     .diag-slash {
       position: absolute;
       left: 50%;
@@ -512,37 +519,14 @@
       justify-content: center;
     }
 
-    /* Главная рамка настроек под переключателем */
-    .admin-box {
-      border: var(--border);
-      border-radius: 10px;
-      padding: 18px 16px;
-      background: #fff;
-    }
+    .admin-box { border: var(--border); border-radius: 10px; padding: 18px 16px; background: #fff; }
     .admin-pane { display: none; }
     .admin-pane.active { display: block; }
 
-    .sketch-label {
-      display: block;
-      font-size: 20px;
-      font-weight: 900;
-      margin: 0 0 8px 4px;
-    }
-    .sketch-hint {
-      font-size: 12px;
-      color: var(--muted);
-      margin: -4px 0 8px 6px;
-    }
-    .other-settings {
-      margin-top: 18px;
-      border-top: 2px solid var(--ink);
-      padding-top: 14px;
-    }
-    .other-title {
-      font-size: 20px;
-      font-weight: 900;
-      margin: 0 0 12px;
-    }
+    .sketch-label { display: block; font-size: 20px; font-weight: 900; margin: 0 0 8px 4px; }
+    .sketch-hint { font-size: 12px; color: var(--muted); margin: -4px 0 8px 6px; }
+    .other-settings { margin-top: 18px; border-top: 2px solid var(--ink); padding-top: 14px; }
+    .other-title { font-size: 20px; font-weight: 900; margin: 0 0 12px; }
     details.sub-acc {
       border: 2px solid var(--ink);
       border-radius: 14px;
@@ -611,7 +595,7 @@
   <div class="app" id="appRoot">
     <aside class="sidebar" id="sidebar">
       <div class="sb-head">
-        <div><span class="sb-logo">Fed.ai</span><span class="sb-ver" id="verBadge">v3.0</span></div>
+        <div><span class="sb-logo">Fed.ai</span><span class="sb-ver" id="verBadge">v3.2</span></div>
         <button class="outline-btn" id="closeSidebarBtn" type="button">✕</button>
       </div>
 
@@ -638,7 +622,6 @@
     </aside>
 
     <main class="main">
-      <!-- Верхняя панель точь-в-точь как на эскизе -->
       <header class="topbar">
         <button class="circle-btn" id="openSidebarBtn" type="button" aria-label="Меню">
           <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2.6" stroke-linecap="round">
@@ -660,7 +643,6 @@
         </button>
       </header>
 
-      <!-- Центр: Новый Чат. или сообщения -->
       <div class="content" id="contentArea">
         <div class="hero" id="heroBlock">
           <h1>Новый<br/>Чат.</h1>
@@ -668,14 +650,26 @@
         <div class="messages" id="messagesList"></div>
       </div>
 
-      <!-- Нижняя красная капсула [ + Fed.ai (→) ] -->
       <div class="bottom-area">
         <div class="sub-bar">
           <span id="limitText">Загрузка...</span>
           <button class="outline-btn" id="watchUsageBtn" type="button" style="padding:4px 10px;font-size:11.5px;">Расход / Тариф</button>
         </div>
 
+        <!-- Предпросмотр прикреплённых файлов и фото -->
+        <div class="attach-preview" id="attachPreview"></div>
+
+        <!-- Скрытый input для файлов и фото до 10 МБ -->
+        <input
+          type="file"
+          id="fileInput"
+          multiple
+          accept="image/*,.pdf,.docx,.xlsx,.csv,.txt,.md,.py,.js,.ts,.html,.css,.json,.xml,.log,.zip"
+          style="display:none;"
+        />
+
         <div class="tools-drawer" id="toolsDrawer">
+          <button class="outline-btn dark" id="attachFileBtn" type="button">📎 Файл / Фото (до 10 МБ)</button>
           <button class="outline-btn" id="toggleImgModeBtn" type="button">🎨 Картинка</button>
           <button class="outline-btn" type="button" data-at="@кратко ">@кратко</button>
           <button class="outline-btn" type="button" data-at="@пошагово ">@пошагово</button>
@@ -692,7 +686,7 @@
         </div>
 
         <div class="fed-composer">
-          <button class="plus-btn" id="plusBtn" type="button" title="Инструменты и картинки">+</button>
+          <button class="plus-btn" id="plusBtn" type="button" title="Файлы, фото и картинки">+</button>
           <textarea class="fed-input" id="promptInput" rows="1" placeholder="Fed.ai"></textarea>
           <button class="send-circle" id="sendBtn" type="button" aria-label="Отправить">→</button>
         </div>
@@ -732,7 +726,7 @@
     </div>
   </div>
 
-  <!-- ADMIN PANEL — ТОЧЬ-В-ТОЧЬ КАК НА ЭСКИЗЕ -->
+  <!-- ADMIN PANEL -->
   <div class="modal-bg" id="adminModal">
     <div class="modal-sheet">
       <div class="admin-header">
@@ -740,7 +734,6 @@
         <button class="modal-close" id="closeAdminBtn" type="button">✕</button>
       </div>
 
-      <!-- Диагональный переключатель: Админ / Пользователи -->
       <div class="diag-toggle" id="adminToggle" data-active="admin">
         <div class="diag-fill"></div>
         <div class="diag-slash"></div>
@@ -748,23 +741,23 @@
         <button class="diag-btn" id="btnTabUsers" type="button">Пользователи</button>
       </div>
 
-      <!-- Прямоугольная рамка с настройками -->
       <div class="admin-box">
-        <!-- Вкладка 1: Админ -->
         <div class="admin-pane active" id="paneAdmin">
           <label class="sketch-label" for="cfgApiKey">API-ключи</label>
           <div class="sketch-hint">Текущий: <b id="cfgApiKeyMasked">не задан</b> • <span id="apiStatusLine">—</span></div>
-          <input class="pill-input" type="password" id="cfgApiKey" placeholder="Вставьте API-ключ (sk-ant-...)" style="margin-bottom:14px;" />
+          <input class="pill-input" type="password" id="cfgApiKey" placeholder="Вставьте API-ключ tokify.sale" style="margin-bottom:14px;" />
 
           <label class="sketch-label" for="cfgApiBaseUrl">url-base</label>
-          <input class="pill-input" type="text" id="cfgApiBaseUrl" placeholder="https://api.gym-rat.online/v1" style="margin-bottom:14px;" />
+          <input class="pill-input" type="text" id="cfgApiBaseUrl" placeholder="https://tokify.sale/v1" style="margin-bottom:10px;" />
+
+          <div class="sketch-hint" style="margin-top:0;">Резервный URL (по IP):</div>
+          <input class="pill-input" type="text" id="cfgApiBackupUrl" placeholder="http://185.221.214.224:4100/v1" style="margin-bottom:14px;font-size:13.5px;" />
 
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="red-btn" id="saveApiBtn" type="button" style="flex:1;">Сохранить ключ и URL</button>
             <button class="outline-btn" id="refreshModelsBtn" type="button">🔄 Модели</button>
           </div>
 
-          <!-- Другие настройки -->
           <div class="other-settings">
             <div class="other-title">другие настройки</div>
 
@@ -785,9 +778,12 @@
               <summary>Картинки и Т-Банк</summary>
               <div class="acc-body">
                 <input class="pill-input" id="cfgImageModel" placeholder="Модель картинок (gpt-image-1 / dall-e-3 / flux)" />
+                <label style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                  <input type="checkbox" id="cfgFreeImgFallback" /> Резервный генератор картинок (если шлюз только текстовый)
+                </label>
                 <input class="pill-input" id="cfgTbankPhone" placeholder="Телефон Т-Банка (+7...)" />
                 <input class="pill-input" id="cfgTbankRecipient" placeholder="Получатель (Fed ai • Т-Банк)" />
-                <label style="font-size:13.5px;font-weight:700;display:flex;align-items:center;gap:8px;">
+                <label style="font-size:13px;font-weight:700;display:flex;align-items:center;gap:8px;">
                   <input type="checkbox" id="cfgAutoApprove" /> Автоподтверждать переводы Т-Банка
                 </label>
                 <button class="red-btn" id="saveExtraBtn" type="button">Сохранить</button>
@@ -801,11 +797,11 @@
                   <div><small>Цена Plus (₽)</small><input class="pill-input" type="number" id="cfgPricePlus" /></div>
                   <div><small>Цена Pro (₽)</small><input class="pill-input" type="number" id="cfgPricePro" /></div>
                   <div><small>Basic станд. ток.</small><input class="pill-input" type="number" id="cfgQBasicStd" /></div>
-                  <div><small>Basic Opus/Sol</small><input class="pill-input" type="number" id="cfgQBasicRes" /></div>
+                  <div><small>Basic огранич.</small><input class="pill-input" type="number" id="cfgQBasicRes" /></div>
                   <div><small>Plus станд. ток.</small><input class="pill-input" type="number" id="cfgQPlusStd" /></div>
                   <div><small>Plus Opus 5.5</small><input class="pill-input" type="number" id="cfgQPlusOpus" /></div>
                   <div><small>Plus GPT Astra</small><input class="pill-input" type="number" id="cfgQPlusAstra" /></div>
-                  <div><small>Plus Gem Carbon</small><input class="pill-input" type="number" id="cfgQPlusCarbon" /></div>
+                  <div><small>Plus проч. лимит</small><input class="pill-input" type="number" id="cfgQPlusCarbon" /></div>
                   <div><small>Pro станд. ток.</small><input class="pill-input" type="number" id="cfgQProStd" /></div>
                   <div><small>Pro Fable 5.1/5.2</small><input class="pill-input" type="number" id="cfgQProFable" /></div>
                   <div><small>Карт. Basic/день</small><input class="pill-input" type="number" id="cfgImgBasic" /></div>
@@ -832,7 +828,6 @@
           </div>
         </div>
 
-        <!-- Вкладка 2: Пользователи и оплаты -->
         <div class="admin-pane" id="paneUsers">
           <details class="sub-acc">
             <summary>+ Создать пользователя</summary>
@@ -865,9 +860,11 @@
   </div>
 
   <script>
+    const MAX_FILE_BYTES = 10 * 1024 * 1024;
     let authMode = "login";
     let pendingPayPlan = null;
     let imageMode = false;
+    let pendingFiles = []; // [{file, previewUrl}]
     let adminCacheUsers = [];
 
     const state = {
@@ -878,7 +875,7 @@
       imageQuota: { used: 0, limit: 3, unlimited: false },
       plans: [],
       tbank: { phone: "", recipient: "", auto_approve: false },
-      selectedModel: "claude-sonnet-5.5",
+      selectedModel: "gpt-5.6-sol",
       activeChatId: null,
       chats: [],
       notes: ["Заметки Fed.ai"]
@@ -891,12 +888,10 @@
       el.textContent = String(msg);
       el.className = "toast show " + type;
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => el.classList.remove("show"), 3200);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 3500);
     }
 
-    window.onerror = function (msg) {
-      showToast("JS ошибка: " + msg, "err");
-    };
+    window.onerror = function (msg) { showToast("JS ошибка: " + msg, "err"); };
 
     function on(id, ev, fn) {
       const el = document.getElementById(id);
@@ -905,7 +900,8 @@
 
     async function apiFetch(url, options = {}) {
       const opts = { ...options };
-      if (opts.body && typeof opts.body !== "string") {
+      const isForm = opts.body instanceof FormData;
+      if (opts.body && !isForm && typeof opts.body !== "string") {
         opts.headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
         opts.body = JSON.stringify(opts.body);
       }
@@ -918,15 +914,29 @@
       return data;
     }
 
-    function chatKey() { return "fed_ai_v3_" + (state.user?.email || "guest"); }
+    function chatKey() { return "fed_ai_v32_" + (state.user?.email || "guest"); }
     function saveChats() {
-      localStorage.setItem(chatKey(), JSON.stringify({
-        selectedModel: state.selectedModel,
-        activeChatId: state.activeChatId,
-        chats: state.chats,
-        notes: state.notes
+      // Не забиваем localStorage тяжёлыми base64-картинками (оставляем их в памяти текущей сессии)
+      const lightChats = state.chats.slice(0, 30).map(c => ({
+        ...c,
+        messages: c.messages.map(m => ({
+          role: m.role,
+          modelLabel: m.modelLabel,
+          content: m.content,
+          attachments: m.attachments || [],
+          image_url: (m.image_url && m.image_url.length < 180000) ? m.image_url : null
+        }))
       }));
+      try {
+        localStorage.setItem(chatKey(), JSON.stringify({
+          selectedModel: state.selectedModel,
+          activeChatId: state.activeChatId,
+          chats: lightChats,
+          notes: state.notes
+        }));
+      } catch (_) {}
     }
+
     function loadChats() {
       try {
         const raw = JSON.parse(localStorage.getItem(chatKey()) || "{}");
@@ -991,7 +1001,7 @@
         loadChats();
         const allowed = state.models.filter(m => m.allowed);
         if (!allowed.some(m => m.id === state.selectedModel)) {
-          state.selectedModel = allowed[0]?.id || state.models[0]?.id || "claude-sonnet-5.5";
+          state.selectedModel = allowed[0]?.id || state.models[0]?.id || "gpt-5.6-sol";
         }
         if (!state.activeChatId || !state.chats.some(c => c.id === state.activeChatId)) {
           startNewChat(false);
@@ -1022,7 +1032,7 @@
     function getActiveChat() { return state.chats.find(c => c.id === state.activeChatId) || null; }
     function currentModelMeta() {
       return state.models.find(m => m.id === state.selectedModel) || {
-        id: state.selectedModel, label: state.selectedModel, allowed: true, used_tokens: 0, quota_tokens: 60000, unlimited: false
+        id: state.selectedModel, label: state.selectedModel, allowed: true, vision: true, used_tokens: 0, quota_tokens: 80000, unlimited: false
       };
     }
 
@@ -1033,7 +1043,51 @@
       document.getElementById("promptInput").placeholder = onFlag ? "Опишите картинку..." : "Fed.ai";
     }
 
-    function renderMessageBody(container, text, imgUrl) {
+    function renderAttachmentsPreview() {
+      const box = document.getElementById("attachPreview");
+      box.innerHTML = "";
+      box.classList.toggle("show", pendingFiles.length > 0);
+      pendingFiles.forEach((item, idx) => {
+        const chip = document.createElement("div");
+        chip.className = "attach-chip";
+        if (item.previewUrl) {
+          const im = document.createElement("img");
+          im.className = "attach-thumb";
+          im.src = item.previewUrl;
+          chip.appendChild(im);
+        }
+        const nameSpan = document.createElement("span");
+        nameSpan.style.cssText = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+        const mb = (item.file.size / (1024 * 1024)).toFixed(1);
+        nameSpan.textContent = `${item.file.name} (${mb} МБ)`;
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "attach-rm";
+        rm.textContent = "✕";
+        rm.addEventListener("click", () => {
+          if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+          pendingFiles.splice(idx, 1);
+          renderAttachmentsPreview();
+        });
+        chip.appendChild(nameSpan);
+        chip.appendChild(rm);
+        box.appendChild(chip);
+      });
+    }
+
+    function renderMessageBody(container, text, imgUrl, attachments) {
+      if (Array.isArray(attachments) && attachments.length) {
+        const row = document.createElement("div");
+        row.className = "att-badges";
+        attachments.forEach(a => {
+          const b = document.createElement("span");
+          b.className = "att-badge";
+          b.textContent = a;
+          row.appendChild(b);
+        });
+        container.appendChild(row);
+      }
+
       const mdRegex = /!\[([^\]]*)\]\((https?:\/\/[^\s)]+|data:image\/[^\s)]+)\)/g;
       let last = 0, match;
       const imgs = imgUrl ? [imgUrl] : [];
@@ -1085,7 +1139,8 @@
         items.forEach(m => {
           const opt = document.createElement("option");
           opt.value = m.id;
-          opt.textContent = m.allowed ? m.label : `${m.label} [${m.min_plan.toUpperCase()}]`;
+          const vMark = m.vision === false ? " (без фото)" : "";
+          opt.textContent = m.allowed ? `${m.label}${vMark}` : `${m.label} [${m.min_plan.toUpperCase()}]`;
           opt.disabled = !m.allowed;
           if (m.id === state.selectedModel && m.allowed) opt.selected = true;
           og.appendChild(opt);
@@ -1138,7 +1193,7 @@
             hd.textContent = m.modelLabel || chat.modelLabel || state.selectedModel;
             d.appendChild(hd);
           }
-          renderMessageBody(d, m.content, m.image_url);
+          renderMessageBody(d, m.content, m.image_url, m.attachments);
           list.appendChild(d);
         });
         const ca = document.getElementById("contentArea");
@@ -1190,15 +1245,39 @@
     async function sendMessage() {
       const inp = document.getElementById("promptInput");
       const text = inp.value.trim();
-      if (!text) return;
+      if (!text && !pendingFiles.length) return;
+
+      const meta = currentModelMeta();
+      const hasPhoto = pendingFiles.some(x => x.file.type.startsWith("image/"));
+      if (hasPhoto && meta.vision === false && !imageMode) {
+        showToast("GPT-5.6 Luna не понимает фото. Выберите другую модель сверху.", "err");
+        return;
+      }
 
       let chat = getActiveChat();
       if (!chat) { startNewChat(false); chat = getActiveChat(); }
-      if (!chat.messages.length) chat.title = text.slice(0, 36);
 
-      chat.messages.push({ role: "user", content: imageMode ? ("🎨 " + text) : text });
+      const filesToSend = pendingFiles.slice();
+      const attLabels = filesToSend.map(x => (x.file.type.startsWith("image/") ? "🖼️ " : "📎 ") + x.file.name);
+      const firstPhotoPreview = filesToSend.find(x => x.previewUrl)?.previewUrl || null;
+
+      if (!chat.messages.length) {
+        chat.title = (text || attLabels[0] || "Новый чат").slice(0, 36);
+      }
+
+      const priorHistory = chat.messages.map(m => ({ role: m.role, content: m.content }));
+      chat.messages.push({
+        role: "user",
+        content: imageMode ? ("🎨 " + text) : (text || "Отправлены файлы"),
+        attachments: attLabels,
+        image_url: firstPhotoPreview
+      });
+
       inp.value = "";
       inp.style.height = "28px";
+      pendingFiles = [];
+      renderAttachmentsPreview();
+      document.getElementById("toolsDrawer").classList.remove("show");
       saveChats();
       renderAll();
 
@@ -1219,16 +1298,27 @@
           chat.messages.push({ role: "assistant", modelLabel: "🎨 " + data.model, content: "Готово:", image_url: data.image_url });
           if (!data.unlimited) state.imageQuota.used = data.used;
         } else {
-          const data = await apiFetch("/api/chat", {
-            method: "POST",
-            body: {
-              model: state.selectedModel,
-              messages: chat.messages.map(m => ({ role: m.role, content: m.content }))
-            }
-          });
-          chat.messages.push({ role: "assistant", modelLabel: currentModelMeta().label, content: data.reply, image_url: data.image_url || null });
+          let data;
+          if (filesToSend.length > 0) {
+            const fd = new FormData();
+            fd.append("model", state.selectedModel);
+            fd.append("messages", JSON.stringify(priorHistory));
+            fd.append("prompt", text);
+            filesToSend.forEach(x => fd.append("files", x.file));
+            data = await apiFetch("/api/chat", { method: "POST", body: fd });
+          } else {
+            data = await apiFetch("/api/chat", {
+              method: "POST",
+              body: {
+                model: state.selectedModel,
+                messages: [...priorHistory, { role: "user", content: text }]
+              }
+            });
+          }
+          chat.messages.push({ role: "assistant", modelLabel: meta.label, content: data.reply, image_url: data.image_url || null });
           const mObj = state.models.find(m => m.id === state.selectedModel);
           if (mObj && !data.unlimited) mObj.used_tokens = data.used_tokens;
+          if (typeof data.image_used === "number") state.imageQuota.used = data.image_used;
         }
       } catch (e) {
         chat.messages.push({ role: "assistant", modelLabel: "Ошибка", content: e.message });
@@ -1329,21 +1419,23 @@
         document.getElementById("cfgApiKeyMasked").textContent = s.api_key_masked || "не задан";
         document.getElementById("apiStatusLine").textContent = data.cache_info?.status || "—";
         document.getElementById("cfgApiBaseUrl").value = s.api_base_url || "";
+        document.getElementById("cfgApiBackupUrl").value = s.api_backup_url || "";
         document.getElementById("cfgImageModel").value = s.image_model || "gpt-image-1";
+        document.getElementById("cfgFreeImgFallback").checked = s.enable_free_image_fallback !== "0";
         document.getElementById("cfgTbankPhone").value = s.tbank_phone || "";
         document.getElementById("cfgTbankRecipient").value = s.tbank_recipient || "";
         document.getElementById("cfgAutoApprove").checked = s.auto_approve_payments === "1";
 
         document.getElementById("cfgPricePlus").value = s.price_plus || 100;
         document.getElementById("cfgPricePro").value = s.price_pro || 250;
-        document.getElementById("cfgQBasicStd").value = s.quota_basic_standard || 60000;
-        document.getElementById("cfgQBasicRes").value = s.quota_basic_restricted || 8000;
-        document.getElementById("cfgQPlusStd").value = s.quota_plus_standard || 180000;
-        document.getElementById("cfgQPlusOpus").value = s.quota_plus_opus || 120000;
-        document.getElementById("cfgQPlusAstra").value = s.quota_plus_astra || 22000;
-        document.getElementById("cfgQPlusCarbon").value = s.quota_plus_carbon || 25000;
-        document.getElementById("cfgQProStd").value = s.quota_pro_standard || 600000;
-        document.getElementById("cfgQProFable").value = s.quota_pro_fable || 45000;
+        document.getElementById("cfgQBasicStd").value = s.quota_basic_standard || 80000;
+        document.getElementById("cfgQBasicRes").value = s.quota_basic_restricted || 15000;
+        document.getElementById("cfgQPlusStd").value = s.quota_plus_standard || 250000;
+        document.getElementById("cfgQPlusOpus").value = s.quota_plus_opus || 160000;
+        document.getElementById("cfgQPlusAstra").value = s.quota_plus_astra || 40000;
+        document.getElementById("cfgQPlusCarbon").value = s.quota_plus_carbon || 40000;
+        document.getElementById("cfgQProStd").value = s.quota_pro_standard || 800000;
+        document.getElementById("cfgQProFable").value = s.quota_pro_fable || 120000;
         document.getElementById("cfgImgBasic").value = s.img_limit_basic || 3;
         document.getElementById("cfgImgPlus").value = s.img_limit_plus || 20;
         document.getElementById("cfgImgPro").value = s.img_limit_pro || 80;
@@ -1351,9 +1443,7 @@
 
         renderAdminUsers();
         renderAdminPayments(data.payments || []);
-      } catch (e) {
-        showToast(e.message, "err");
-      }
+      } catch (e) { showToast(e.message, "err"); }
     }
 
     function renderAdminUsers() {
@@ -1483,7 +1573,7 @@
       } catch (e) { showToast(e.message, "err"); }
     }
 
-    /* Привязка всех обработчиков */
+    /* Обработчики событий */
     on("tabLogin", "click", () => setAuthMode("login"));
     on("tabReg", "click", () => setAuthMode("register"));
     on("authSubmitBtn", "click", submitAuth);
@@ -1514,6 +1604,21 @@
 
     on("plusBtn", "click", () => document.getElementById("toolsDrawer").classList.toggle("show"));
     on("toggleImgModeBtn", "click", () => setImageMode(!imageMode));
+    on("attachFileBtn", "click", () => document.getElementById("fileInput").click());
+    on("fileInput", "change", e => {
+      const files = Array.from(e.target.files || []);
+      for (const f of files) {
+        if (f.size > MAX_FILE_BYTES) {
+          showToast(`Файл «${f.name}» больше 10 МБ`, "err");
+          continue;
+        }
+        const previewUrl = f.type.startsWith("image/") ? URL.createObjectURL(f) : null;
+        pendingFiles.push({ file: f, previewUrl });
+      }
+      e.target.value = "";
+      renderAttachmentsPreview();
+    });
+
     document.querySelectorAll("[data-at]").forEach(b => {
       b.addEventListener("click", () => {
         const inp = document.getElementById("promptInput");
@@ -1553,7 +1658,7 @@
       } catch (e) { showToast(e.message, "err"); }
     });
 
-    /* Admin Panel обработчики */
+    /* Admin Panel */
     on("adminPanelBtn", "click", openAdminModal);
     on("closeAdminBtn", "click", () => document.getElementById("adminModal").classList.remove("open"));
     on("adminModal", "click", e => { if (e.target.id === "adminModal") document.getElementById("adminModal").classList.remove("open"); });
@@ -1574,7 +1679,8 @@
           method: "POST",
           body: {
             api_key: document.getElementById("cfgApiKey").value.trim(),
-            api_base_url: document.getElementById("cfgApiBaseUrl").value.trim()
+            api_base_url: document.getElementById("cfgApiBaseUrl").value.trim(),
+            api_backup_url: document.getElementById("cfgApiBackupUrl").value.trim()
           }
         });
         showToast(`${r.message} (${r.cache_status})`, "ok");
@@ -1599,6 +1705,7 @@
           method: "POST",
           body: {
             image_model: document.getElementById("cfgImageModel").value.trim(),
+            enable_free_image_fallback: document.getElementById("cfgFreeImgFallback").checked,
             tbank_phone: document.getElementById("cfgTbankPhone").value.trim(),
             tbank_recipient: document.getElementById("cfgTbankRecipient").value.trim(),
             auto_approve_payments: document.getElementById("cfgAutoApprove").checked
