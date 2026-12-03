@@ -2,6 +2,7 @@ import base64
 import datetime as dt
 import difflib
 import hashlib
+import hmac
 import io
 import json
 import mimetypes
@@ -50,11 +51,35 @@ for _d in (INSTANCE_DIR, UPLOAD_DIR, STUDIO_DIR):
     os.makedirs(_d, exist_ok=True)
 
 OWNER_EMAIL = "washy20011@gmail.com"
-DEFAULT_ADMIN_PASSWORD = "FedAdmin2026!"
+DEFAULT_ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "").strip() or "1z2x3c4v5b6n7M$"
+ADMIN_LOGIN_TOKEN = os.environ.get("ADMIN_TOKEN", "").strip() or "washyadmin"
 SESSION_COOKIE = "fed_session"
 SESSION_DAYS = 30
 MAX_FILE_MB = 10
 MODELS_TTL = 300  # 5 минут
+
+_AUTH_ATTEMPTS: Dict[str, List[float]] = {}
+_AUTH_LOCK = threading.Lock()
+
+
+def _client_ip() -> str:
+    fwd = (request.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+    return fwd or (request.remote_addr or "unknown")
+
+
+def _check_rate_limit(bucket: str, max_hits: int = 8, window_sec: int = 600) -> bool:
+    key = f"{bucket}:{_client_ip()}"
+    now = time.time()
+    with _AUTH_LOCK:
+        hits = [t for t in _AUTH_ATTEMPTS.get(key, []) if now - t < window_sec]
+        _AUTH_ATTEMPTS[key] = hits
+        return len(hits) < max_hits
+
+
+def _record_auth_fail(bucket: str) -> None:
+    key = f"{bucket}:{_client_ip()}"
+    with _AUTH_LOCK:
+        _AUTH_ATTEMPTS.setdefault(key, []).append(time.time())
 
 # ----------------------------------------------------------------------------
 # Настройки по умолчанию / env
@@ -95,7 +120,7 @@ DEFAULT_SETTINGS: Dict[str, str] = {
     # --- контекст и лимиты: до 1 000 000 токенов, без искусственных потолков ---
     "max_context_tokens": "1000000",
     "context_chars": "4200000",
-    "max_output_tokens": "64000",       # 0 = не отправлять искусственный потолок (OpenAI-совместимые)
+    "max_output_tokens": "0",           # 0 = не отправлять искусственный потолок (OpenAI-совместимые)
     "auto_continue": "1",               # бесшовное продолжение длинного кода
     "auto_continue_max": "16",          # максимум склеек за один ответ
     "file_mb": "10",                    # обычные пользователи
@@ -849,8 +874,9 @@ def create_session(user_id: int) -> str:
 
 
 def set_session_cookie(resp: Response, token: str) -> Response:
+    is_https = request.is_secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
     resp.set_cookie(SESSION_COOKIE, token, max_age=SESSION_DAYS * 24 * 3600, httponly=True,
-                    samesite="Lax", secure=False, path="/")
+                    samesite="Lax", secure=is_https, path="/")
     return resp
 
 
@@ -1422,6 +1448,8 @@ def api_me():
 # ----------------------------------------------------------------------------
 @app.route("/api/auth/register", methods=["POST"])
 def api_register():
+    if not _check_rate_limit("register", max_hits=8, window_sec=600):
+        return err("Слишком много попыток регистрации. Подождите 10 минут.", 429)
     body = request.get_json(silent=True) or {}
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
@@ -1431,6 +1459,7 @@ def api_register():
     if len(password) < 6:
         return err("Пароль должен быть не короче 6 символов")
     if q("SELECT id FROM users WHERE lower(email)=?", (email,)):
+        _record_auth_fail("register")
         return err("Пользователь с таким email уже существует")
     uid = ENGINE.insert("users", {
         "email": email, "password_hash": generate_password_hash(password), "name": name or email.split("@")[0],
@@ -1444,11 +1473,14 @@ def api_register():
 
 @app.route("/api/auth/login", methods=["POST"])
 def api_login():
+    if not _check_rate_limit("login", max_hits=10, window_sec=600):
+        return err("Слишком много попыток входа. Подождите 10 минут.", 429)
     body = request.get_json(silent=True) or {}
     email = (body.get("email") or "").strip().lower()
     password = body.get("password") or ""
     rows = q("SELECT * FROM users WHERE lower(email)=?", (email,))
     if not rows or not check_password_hash(rows[0]["password_hash"], password):
+        _record_auth_fail("login")
         return err("Неверный email или пароль", 401)
     user = rows[0]
     if user.get("blocked"):
@@ -1456,6 +1488,30 @@ def api_login():
     if (user["email"] or "").lower() == OWNER_EMAIL.lower():
         x("UPDATE users SET is_admin=1, plan='admin' WHERE id=?", (user["id"],))
     x("UPDATE users SET last_login=? WHERE id=?", (_today(), user["id"]))
+    token = create_session(user["id"])
+    fresh = q("SELECT * FROM users WHERE id=?", (user["id"],))[0]
+    resp = make_response(jsonify({"ok": True, "user": public_user(fresh)}))
+    return set_session_cookie(resp, token)
+
+
+@app.route("/api/auth/admin-token", methods=["POST"])
+def api_admin_token_login():
+    if not _check_rate_limit("admin_token", max_hits=5, window_sec=600):
+        return err("Слишком много неверных попыток. Подождите 10 минут.", 429)
+    body = request.get_json(silent=True) or {}
+    provided = (body.get("token") or "").strip()
+    expected = os.environ.get("ADMIN_TOKEN", "").strip() or ADMIN_LOGIN_TOKEN
+    if not provided or not expected or not hmac.compare_digest(provided, expected):
+        _record_auth_fail("admin_token")
+        return err("Неверный админ-токен", 401)
+    rows = q("SELECT * FROM users WHERE lower(email)=?", (OWNER_EMAIL.lower(),))
+    if not rows:
+        init_db()
+        rows = q("SELECT * FROM users WHERE lower(email)=?", (OWNER_EMAIL.lower(),))
+    if not rows:
+        return err("Аккаунт владельца не найден", 500)
+    user = rows[0]
+    x("UPDATE users SET is_admin=1, plan='admin', blocked=0, last_login=? WHERE id=?", (_today(), user["id"]))
     token = create_session(user["id"])
     fresh = q("SELECT * FROM users WHERE id=?", (user["id"],))[0]
     resp = make_response(jsonify({"ok": True, "user": public_user(fresh)}))
@@ -1686,7 +1742,7 @@ def build_upload_index(upload_id: str, src_path: str, name: str, size: int) -> D
                     if safe.startswith("..") or os.path.isabs(safe):
                         continue
                     target = os.path.join(dest, safe)
-                    if not os.path.abspath(target).startswith(os.path.abspath(dest)):
+                    if os.path.commonpath([os.path.abspath(dest), os.path.abspath(target)]) != os.path.abspath(dest):
                         continue
                     os.makedirs(os.path.dirname(target) or dest, exist_ok=True)
                     with zf.open(info) as fin, open(target, "wb") as fout:
@@ -1694,8 +1750,10 @@ def build_upload_index(upload_id: str, src_path: str, name: str, size: int) -> D
                             block = fin.read(1024 * 512)
                             if not block:
                                 break
-                            fout.write(block)
                             total += len(block)
+                            if total > 600 * 1024 * 1024:
+                                raise ValueError("Превышен лимит распаковки архива (600 МБ)")
+                            fout.write(block)
                     files.append({"path": safe, "size": info.file_size})
                     if len(files) >= 4000:
                         break
@@ -1803,17 +1861,24 @@ def api_upload_chunk():
         index = int(request.form.get("index") or 0)
     except Exception:
         index = 0
+    max_bytes = file_limit_mb(user) * 1024 * 1024
+    if index < 0 or index * CHUNK_SIZE >= max_bytes:
+        return err("Некорректный индекс чанка или превышен лимит размера", 413)
     blob = request.files.get("chunk")
     if blob is None:
         return err("Чанк не передан")
     part = upload_part_path(upload_id)
     offset = index * CHUNK_SIZE
+    written = 0
     with open(part, "r+b") as fh:
         fh.seek(offset)
         while True:
             block = blob.stream.read(1024 * 256)
             if not block:
                 break
+            written += len(block)
+            if written > CHUNK_SIZE + 65536 or offset + written > max_bytes:
+                return err("Превышен допустимый размер файла", 413)
             fh.write(block)
     received = min(os.path.getsize(part), int(meta.get("size") or 0))
     meta["received"] = received
@@ -1828,6 +1893,8 @@ def api_upload_complete():
     user = current_user()
     body = request.get_json(silent=True) or {}
     upload_id = (body.get("upload_id") or "").strip()
+    if not re.match(r"^[a-f0-9]{32}$", upload_id):
+        return err("Некорректный upload_id")
     try:
         with open(upload_sidecar(upload_id), "r", encoding="utf-8") as fh:
             meta = json.load(fh)
@@ -1891,7 +1958,7 @@ def api_upload_read():
     base_txt = os.path.join(UPLOAD_DIR, up["upload_id"] + ".txt")
     if path and meta.get("dir"):
         target = os.path.normpath(os.path.join(meta["dir"], path))
-        if not os.path.abspath(target).startswith(os.path.abspath(meta["dir"])):
+        if os.path.commonpath([os.path.abspath(meta["dir"]), os.path.abspath(target)]) != os.path.abspath(meta["dir"]):
             return err("Некорректный путь", 400)
         if os.path.isdir(target):
             return ok(items=[{"path": p, "size": os.path.getsize(os.path.join(target, p))}
@@ -1973,11 +2040,10 @@ def sse(event: str, data: Dict[str, Any]) -> str:
 # ----------------------------------------------------------------------------
 def output_token_limit(effort: str) -> Optional[int]:
     """Потолок вывода. 0 в настройках = не отправлять искусственный max_tokens."""
-    configured = setting_int("max_output_tokens", 64000)
+    configured = setting_int("max_output_tokens", 0)
     if configured <= 0:
         return None
-    mult = max(1.0, float(EFFORTS.get(effort, {}).get("mult", 1.0)))
-    return int(configured * mult)
+    return min(configured, 32768)
 
 
 def _llm_payload(messages: List[Dict[str, Any]], model: str, effort: str,
@@ -1986,7 +2052,7 @@ def _llm_payload(messages: List[Dict[str, Any]], model: str, effort: str,
     if style == "anthropic":
         system, msgs = to_anthropic_messages(messages)
         return {"model": model, "system": system, "messages": msgs, "stream": True,
-                "max_tokens": max_tokens or 64000}
+                "max_tokens": min(max_tokens or 16384, 32768)}
     payload: Dict[str, Any] = {"model": model, "messages": messages, "stream": True,
                                "temperature": 0.7}
     if max_tokens:
@@ -2130,10 +2196,20 @@ def api_chat():
     if chat_id:
         rows = q("SELECT * FROM chats WHERE id=? AND user_id=?", (int(chat_id), user["id"]))
         chat = rows[0] if rows else None
+    req_pid = body.get("project_id")
+    valid_pid = None
+    if req_pid:
+        try:
+            prows = q("SELECT id FROM projects WHERE id=? AND user_id=?", (int(req_pid), user["id"]))
+            if prows:
+                valid_pid = prows[0]["id"]
+        except Exception:
+            valid_pid = None
+
     if not chat:
         cid = ENGINE.insert("chats", {
             "user_id": user["id"], "title": (text or "Новый чат")[:60], "model": model,
-            "effort": effort, "project_id": body.get("project_id"),
+            "effort": effort, "project_id": valid_pid,
             "temp": 1 if body.get("temp") else 0, "created_at": _today(), "updated_at": _today(),
         })
         chat = q("SELECT * FROM chats WHERE id=?", (cid,))[0]
@@ -2142,7 +2218,7 @@ def api_chat():
 
     project = None
     if chat.get("project_id"):
-        rows = q("SELECT * FROM projects WHERE id=?", (chat["project_id"],))
+        rows = q("SELECT * FROM projects WHERE id=? AND user_id=?", (chat["project_id"], user["id"]))
         project = rows[0] if rows else None
     elif body.get("project_id"):
         rows = q("SELECT * FROM projects WHERE id=? AND user_id=?", (int(body["project_id"]), user["id"]))
@@ -2387,8 +2463,8 @@ def api_admin_settings_post():
         "api_key_set": bool(get_setting("api_key")),
         "api_key_masked": mask_key(get_setting("api_key")),
         "github_token": {"set": bool(gtok), "masked": mask_key(gtok),
-                         "source": "db" if (q("SELECT value FROM settings WHERE key=?",
-                                              ("github_token",)) or [{}])[0] else ("env" if os.environ.get("GITHUB_TOKEN") else "none")},
+                         "source": "db" if (q("SELECT value FROM settings WHERE skey=?",
+                                              ("github_token",)) or [{}])[0].get("value") else ("env" if os.environ.get("GITHUB_TOKEN") else "none")},
         "limits": {"file_mb": setting_int("file_mb", 10),
                    "owner_file_mb": setting_int("owner_file_mb", 500),
                    "max_context_tokens": setting_int("max_context_tokens", 1000000),
@@ -2406,7 +2482,11 @@ def api_admin_test_key():
     for base in gate_bases():
         entry = {"base": base}
         try:
-            r = requests.get(f"{base}/models", headers=gate_headers("openai"), timeout=20)
+            r = None
+            for style in ("openai", "anthropic"):
+                r = requests.get(f"{base}/models", headers=gate_headers(style), timeout=20)
+                if r.status_code == 200:
+                    break
             entry["status"] = r.status_code
             if r.status_code == 200:
                 js = r.json()
@@ -2617,7 +2697,9 @@ def api_admin_restore():
             if not isinstance(row, dict):
                 continue
             try:
-                ENGINE.insert(t, {k: row[k] for k in row})
+                safe_row = {k: row[k] for k in row if isinstance(k, str) and re.match(r"^[a-zA-Z_][a-zA-Z0-9_]*$", k)}
+                if safe_row:
+                    ENGINE.insert(t, safe_row)
                 count += 1
             except Exception as exc:
                 print("[restore]", t, exc)
@@ -2819,7 +2901,7 @@ def safe_ws_path(root: str, rel: str) -> str:
     if not rel:
         raise StudioError("Пустой путь", 400)
     target = os.path.normpath(os.path.join(root, rel))
-    if not os.path.abspath(target).startswith(os.path.abspath(root)):
+    if os.path.commonpath([os.path.abspath(root), os.path.abspath(target)]) != os.path.abspath(root):
         raise StudioError("Недопустимый путь", 400)
     return target
 
@@ -3048,7 +3130,7 @@ def commit_and_push(user_id: int, message: str, paths: Optional[List[str]] = Non
 # Студия: API
 # ----------------------------------------------------------------------------
 @app.route("/api/studio/state", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_state():
     user = current_user()
     meta = studio_meta(user["id"])
@@ -3076,7 +3158,7 @@ def api_studio_state():
 
 
 @app.route("/api/studio/github/check", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_gh_check():
     if not is_owner_user(current_user()):
         return err("Студия доступна администратору", 403)
@@ -3084,7 +3166,7 @@ def api_studio_gh_check():
 
 
 @app.route("/api/studio/repos", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_repos():
     user = current_user()
     if not is_owner_user(user):
@@ -3101,7 +3183,7 @@ def api_studio_repos():
 
 
 @app.route("/api/studio/branches", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_branches():
     user = current_user()
     repo = (request.args.get("repo") or studio_meta(user["id"]).get("repo") or "").strip()
@@ -3115,7 +3197,7 @@ def api_studio_branches():
 
 
 @app.route("/api/studio/repo", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_set_repo():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3148,7 +3230,7 @@ def api_studio_set_repo():
 
 
 @app.route("/api/studio/branch", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_create_branch():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3175,7 +3257,7 @@ def api_studio_create_branch():
 
 
 @app.route("/api/studio/tree", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_tree():
     user = current_user()
     force = request.args.get("refresh") == "1"
@@ -3201,7 +3283,7 @@ def api_studio_tree():
 
 
 @app.route("/api/studio/file", methods=["GET", "POST"])
-@login_required
+@admin_required
 def api_studio_file():
     user = current_user()
     if request.method == "GET":
@@ -3237,7 +3319,7 @@ def api_studio_file():
 
 
 @app.route("/api/studio/rename", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_rename():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3261,7 +3343,7 @@ def api_studio_rename():
 
 
 @app.route("/api/studio/delete", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_delete():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3281,7 +3363,7 @@ def api_studio_delete():
 
 
 @app.route("/api/studio/upload", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_upload():
     """Распаковывает ZIP / копирует файлы в рабочую область студии."""
     user = current_user()
@@ -3317,7 +3399,7 @@ def api_studio_upload():
 
 
 @app.route("/api/studio/diff", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_diff():
     user = current_user()
     return ok(changes=work_changes(user["id"]), repo=studio_meta(user["id"]).get("repo"),
@@ -3325,7 +3407,7 @@ def api_studio_diff():
 
 
 @app.route("/api/studio/accept", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_accept():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3341,7 +3423,7 @@ def api_studio_accept():
 
 
 @app.route("/api/studio/reject", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_reject():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3363,7 +3445,7 @@ def api_studio_reject():
 
 
 @app.route("/api/studio/commit", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_commit():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3375,7 +3457,7 @@ def api_studio_commit():
 
 
 @app.route("/api/studio/commits", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_commits():
     user = current_user()
     meta = studio_meta(user["id"])
@@ -3398,7 +3480,7 @@ def api_studio_commits():
 
 
 @app.route("/api/studio/revert", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_revert():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3425,7 +3507,7 @@ def api_studio_revert():
 
 
 @app.route("/api/studio/theme", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_theme():
     user = current_user()
     body = request.get_json(silent=True) or {}
@@ -3437,7 +3519,7 @@ def api_studio_theme():
 
 
 @app.route("/api/studio/preview", methods=["GET"])
-@login_required
+@admin_required
 def api_studio_preview():
     """Отдаёт содержимое файла рабочей области для Live Preview в iframe."""
     user = current_user()
@@ -3448,7 +3530,12 @@ def api_studio_preview():
     except StudioError as exc:
         return err(str(exc), exc.status)
     mime = mimetypes.guess_type(rel)[0] or "text/plain"
-    return Response(content, mimetype=mime)
+    resp = Response(content, mimetype=mime)
+    resp.headers["Content-Security-Policy"] = (
+        "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; "
+        "style-src 'unsafe-inline'; img-src data: https:; script-src 'unsafe-inline'"
+    )
+    return resp
 
 
 
@@ -3661,7 +3748,7 @@ def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[s
 
 
 @app.route("/api/studio/agent", methods=["POST"])
-@login_required
+@admin_required
 def api_studio_agent():
     user = current_user()
     if not is_owner_user(user):
