@@ -3,3 +3,4 @@ gunicorn
 requests
 werkzeug
 pg8000
+pypdf
