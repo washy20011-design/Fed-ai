@@ -1,3 +1,5 @@
+import base64
+import io
 import json
 import os
 import re
@@ -5,7 +7,10 @@ import secrets
 import sqlite3
 import ssl
 import time
+import urllib.parse
 import uuid
+import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, timezone
 from functools import wraps
 from urllib.parse import parse_qs, unquote, urlparse
@@ -19,8 +24,15 @@ try:
 except ImportError:
     pg8000 = None
 
+try:
+    from pypdf import PdfReader
+except ImportError:
+    PdfReader = None
+
 app = Flask(__name__)
-APP_VERSION = "v3.0"
+APP_VERSION = "v3.2"
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 МБ на один файл
+app.config["MAX_CONTENT_LENGTH"] = 25 * 1024 * 1024  # до 25 МБ на весь запрос
 
 DATA_DIR = os.environ.get("DATA_DIR", "/tmp/fed_ai_data")
 os.makedirs(DATA_DIR, exist_ok=True)
@@ -29,6 +41,14 @@ DEFAULT_SQLITE_PATH = os.environ.get("DB_PATH", os.path.join(DATA_DIR, "fed_ai.d
 
 OWNER_EMAIL = "washy20011@gmail.com"
 OWNER_DEFAULT_PASSWORD = os.environ.get("ADMIN_PASSWORD", "1z2x3c4v5b6n7M$")
+
+DRAW_SYSTEM_PROMPT = (
+    "Ты помощник Fed.ai. Отвечай на языке пользователя. "
+    "Если пользователь явно просит нарисовать, сгенерировать или создать картинку/изображение/арт/логотип/аватарку, "
+    "напиши короткое подтверждение и добавь в конце ответа ровно один тег вида "
+    "[[DRAW: detailed English prompt describing the image, style, lighting, composition]]. "
+    "Не используй этот тег для обычных текстовых вопросов."
+)
 
 
 def load_runtime_config() -> dict:
@@ -68,8 +88,13 @@ def add_no_cache_headers(resp):
     return resp
 
 
+@app.errorhandler(413)
+def handle_too_large(_e):
+    return jsonify({"error": "Суммарный размер файлов слишком большой (лимит 10 МБ на файл)."}), 413
+
+
 # ============================================================
-# Слой базы данных (SQLite по умолчанию + опционально PostgreSQL)
+# База данных (SQLite + опционально PostgreSQL)
 # ============================================================
 
 def get_active_db_url() -> str:
@@ -216,22 +241,24 @@ def create_tables(db: DBConn):
 
 
 DEFAULT_SETTINGS = {
-    "api_base_url": (os.environ.get("API_BASE_URL") or "https://api.gym-rat.online/v1").rstrip("/"),
+    "api_base_url": (os.environ.get("API_BASE_URL") or "https://tokify.sale/v1").rstrip("/"),
+    "api_backup_url": (os.environ.get("API_BACKUP_URL") or "http://185.221.214.224:4100/v1").rstrip("/"),
     "api_key": (os.environ.get("API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip(),
     "image_model": os.environ.get("IMAGE_MODEL", "gpt-image-1"),
+    "enable_free_image_fallback": "1",
     "tbank_phone": os.environ.get("TBANK_PHONE", "+7 (999) 000-00-00"),
     "tbank_recipient": os.environ.get("TBANK_RECIPIENT", "Fed ai • Т-Банк"),
     "auto_approve_payments": "0",
     "price_plus": "100",
     "price_pro": "250",
-    "quota_basic_standard": "60000",
-    "quota_basic_restricted": "8000",
-    "quota_plus_standard": "180000",
-    "quota_plus_opus": "120000",
-    "quota_plus_astra": "22000",
-    "quota_plus_carbon": "25000",
-    "quota_pro_standard": "600000",
-    "quota_pro_fable": "45000",
+    "quota_basic_standard": "80000",
+    "quota_basic_restricted": "15000",
+    "quota_plus_standard": "250000",
+    "quota_plus_opus": "160000",
+    "quota_plus_astra": "40000",
+    "quota_plus_carbon": "40000",
+    "quota_pro_standard": "800000",
+    "quota_pro_fable": "120000",
     "img_limit_basic": "3",
     "img_limit_plus": "20",
     "img_limit_pro": "80",
@@ -307,8 +334,52 @@ def init_db():
 
 
 # ============================================================
-# Тарифы, модели и кэш /v1/models
+# Модели tokify.sale по весу: Лёгкие / Средние / Тяжёлые
 # ============================================================
+
+WEIGHT_ORDER = {"light": 1, "medium": 2, "heavy": 3}
+WEIGHT_GROUP_LABEL = {
+    "light": "🟢 Лёгкие (Basic)",
+    "medium": "🟡 Средние (Plus)",
+    "heavy": "🔴 Тяжёлые (Pro)",
+}
+
+TOKIFY_MODELS = [
+    # 🟢 Лёгкие (Basic)
+    {"id": "gpt-5.6-luna", "label": "GPT-5.6 Luna", "weight": "light", "group": WEIGHT_GROUP_LABEL["light"], "min_plan": "basic", "quota_bucket": "standard", "vision": False, "is_image": False},
+    {"id": "gpt-5.6-sol", "label": "GPT-5.6 Sol", "weight": "light", "group": WEIGHT_GROUP_LABEL["light"], "min_plan": "basic", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "gpt-6-sol", "label": "GPT-6 Sol", "weight": "light", "group": WEIGHT_GROUP_LABEL["light"], "min_plan": "basic", "quota_bucket": "basic_restricted", "vision": True, "is_image": False},
+    {"id": "claude-opus-4.7", "label": "Claude Opus 4.7", "weight": "light", "group": WEIGHT_GROUP_LABEL["light"], "min_plan": "basic", "quota_bucket": "basic_restricted", "vision": True, "is_image": False},
+    {"id": "claude-opus-4.8", "label": "Claude Opus 4.8", "weight": "light", "group": WEIGHT_GROUP_LABEL["light"], "min_plan": "basic", "quota_bucket": "basic_restricted", "vision": True, "is_image": False},
+    # 🟡 Средние (Plus)
+    {"id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "weight": "medium", "group": WEIGHT_GROUP_LABEL["medium"], "min_plan": "plus", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "gpt-6-astra", "label": "GPT-6 Astra", "weight": "medium", "group": WEIGHT_GROUP_LABEL["medium"], "min_plan": "plus", "quota_bucket": "plus_astra", "vision": True, "is_image": False},
+    {"id": "claude-opus-5", "label": "Claude Opus 5", "weight": "medium", "group": WEIGHT_GROUP_LABEL["medium"], "min_plan": "plus", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "claude-opus-5.5", "label": "Claude Opus 5.5", "weight": "medium", "group": WEIGHT_GROUP_LABEL["medium"], "min_plan": "plus", "quota_bucket": "plus_opus", "vision": True, "is_image": False},
+    {"id": "claude-fable-5", "label": "Claude Fable 5", "weight": "medium", "group": WEIGHT_GROUP_LABEL["medium"], "min_plan": "plus", "quota_bucket": "standard", "vision": True, "is_image": False},
+    # 🔴 Тяжёлые (Pro)
+    {"id": "gpt-6.2-astra", "label": "GPT-6.2 Astra", "weight": "heavy", "group": WEIGHT_GROUP_LABEL["heavy"], "min_plan": "pro", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "gpt-6-reasoning-pro", "label": "GPT-6 Reasoning Pro", "weight": "heavy", "group": WEIGHT_GROUP_LABEL["heavy"], "min_plan": "pro", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "claude-opus-5-thinking", "label": "Claude Opus 5 Thinking", "weight": "heavy", "group": WEIGHT_GROUP_LABEL["heavy"], "min_plan": "pro", "quota_bucket": "standard", "vision": True, "is_image": False},
+    {"id": "claude-fable-5.1", "label": "Claude Fable 5.1", "weight": "heavy", "group": WEIGHT_GROUP_LABEL["heavy"], "min_plan": "pro", "quota_bucket": "pro_fable", "vision": True, "is_image": False},
+    {"id": "claude-fable-5.2", "label": "Claude Fable 5.2", "weight": "heavy", "group": WEIGHT_GROUP_LABEL["heavy"], "min_plan": "pro", "quota_bucket": "pro_fable", "vision": True, "is_image": False},
+]
+
+TOKIFY_BY_ID = {m["id"].lower(): m for m in TOKIFY_MODELS}
+IMAGE_KEYWORDS = ("dall-e", "gpt-image", "imagen", "flux", "midjourney", "sdxl", "stable-diffusion", "ideogram", "image-gen", "recraft")
+SKIP_KEYWORDS = ("whisper", "tts-", "embedding", "moderation", "sora", "veo")
+
+MODELS_CACHE = {
+    "ts": 0.0,
+    "sig": "",
+    "effective_url": "",
+    "models": [],
+    "live_ids": [],
+    "image_models": [],
+    "status": "Не проверялось",
+    "live_count": 0,
+}
+
 
 def build_plans(cfg: dict) -> dict:
     def _i(key, fb):
@@ -319,7 +390,7 @@ def build_plans(cfg: dict) -> dict:
 
     p_plus = _i("price_plus", 100)
     p_pro = _i("price_pro", 250)
-    pro_std = _i("quota_pro_standard", 600000)
+    pro_std = _i("quota_pro_standard", 800000)
 
     return {
         "basic": {
@@ -327,12 +398,12 @@ def build_plans(cfg: dict) -> dict:
             "name": "Basic",
             "price_rub": 0,
             "price_label": "$0 / 0 ₽",
-            "description": "DeepSeek 4.1 Flash, GLM 5.3 Flash, Sonnet 5.5 + ограниченные лимиты на Opus 5.5 и GPT-6 Sol.",
+            "description": "🟢 Лёгкие модели: GPT-5.6 Luna/Sol, GPT-6 Sol, Claude Opus 4.7 и 4.8.",
             "image_limit": _i("img_limit_basic", 3),
             "quotas": {
-                "standard": _i("quota_basic_standard", 60000),
-                "basic_restricted": _i("quota_basic_restricted", 8000),
-                "plus_opus": _i("quota_basic_restricted", 8000),
+                "standard": _i("quota_basic_standard", 80000),
+                "basic_restricted": _i("quota_basic_restricted", 15000),
+                "plus_opus": _i("quota_basic_restricted", 15000),
                 "plus_astra": 0,
                 "plus_carbon": 0,
                 "pro_fable": 0,
@@ -343,14 +414,14 @@ def build_plans(cfg: dict) -> dict:
             "name": "Plus",
             "price_rub": p_plus,
             "price_label": f"{p_plus} ₽",
-            "description": "Весь Basic + обычный лимит Opus 5.5, все GPT (лимит на Astra), Gemini 4 Neon/Carbon и китайские модели.",
+            "description": "🟢 Лёгкие + 🟡 Средние: GPT-6.2 Sol, GPT-6 Astra, Claude Opus 5 / 5.5, Fable 5.",
             "image_limit": _i("img_limit_plus", 20),
             "quotas": {
-                "standard": _i("quota_plus_standard", 180000),
-                "basic_restricted": _i("quota_plus_standard", 180000),
-                "plus_opus": _i("quota_plus_opus", 120000),
-                "plus_astra": _i("quota_plus_astra", 22000),
-                "plus_carbon": _i("quota_plus_carbon", 25000),
+                "standard": _i("quota_plus_standard", 250000),
+                "basic_restricted": _i("quota_plus_standard", 250000),
+                "plus_opus": _i("quota_plus_opus", 160000),
+                "plus_astra": _i("quota_plus_astra", 40000),
+                "plus_carbon": _i("quota_plus_carbon", 40000),
                 "pro_fable": 0,
             },
         },
@@ -359,15 +430,15 @@ def build_plans(cfg: dict) -> dict:
             "name": "Pro",
             "price_rub": p_pro,
             "price_label": f"{p_pro} ₽",
-            "description": "Все модели из ключа с высокими лимитами (умеренный лимит на Fable 5.1 и 5.2).",
+            "description": "Все модели, включая 🔴 Тяжёлые: GPT-6.2 Astra, Reasoning Pro, Opus 5 Thinking, Fable 5.1 / 5.2.",
             "image_limit": _i("img_limit_pro", 80),
             "quotas": {
                 "standard": pro_std,
                 "basic_restricted": pro_std,
                 "plus_opus": int(pro_std * 0.75),
-                "plus_astra": int(pro_std * 0.45),
-                "plus_carbon": int(pro_std * 0.45),
-                "pro_fable": _i("quota_pro_fable", 45000),
+                "plus_astra": int(pro_std * 0.5),
+                "plus_carbon": int(pro_std * 0.5),
+                "pro_fable": _i("quota_pro_fable", 120000),
             },
         },
         "admin": {
@@ -375,7 +446,7 @@ def build_plans(cfg: dict) -> dict:
             "name": "Admin",
             "price_rub": 0,
             "price_label": "Безлимит",
-            "description": "Все модели и генерация картинок без ограничений.",
+            "description": "Все лёгкие, средние и тяжёлые модели + картинки и файлы без лимитов.",
             "image_limit": 999999,
             "quotas": {
                 "standard": 999999999,
@@ -389,141 +460,388 @@ def build_plans(cfg: dict) -> dict:
     }
 
 
-CURATED_MODELS = [
-    {"id": "claude-sonnet-5.5", "label": "Sonnet 5.5", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
-    {"id": "deepseek-v4.1-flash", "label": "DeepSeek V4.1 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
-    {"id": "glm-5.3-flash", "label": "GLM 5.3 Flash", "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False},
-    {"id": "claude-opus-5.5", "label": "Opus 5.5", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus", "is_image": False},
-    {"id": "gpt-6-sol", "label": "GPT-6 Sol", "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "basic_restricted", "is_image": False},
-    {"id": "gpt-6.1-sol", "label": "GPT-6.1 Sol", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "gpt-6.1-terra", "label": "GPT-6.1 Terra", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "gpt-6.2-sol", "label": "GPT-6.2 Sol", "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "gpt-6-astra", "label": "GPT-6 Astra", "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra", "is_image": False},
-    {"id": "gpt-6.2-astra", "label": "GPT-6.2 Astra", "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra", "is_image": False},
-    {"id": "gemini-4-neon", "label": "Gemini 4 Neon", "group": "Plus • Gemini", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "gemini-4-carbon", "label": "Gemini 4 Carbon", "group": "Plus • Gemini (Лимит)", "min_plan": "plus", "quota_bucket": "plus_carbon", "is_image": False},
-    {"id": "glm-5.3", "label": "GLM 5.3", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "kimi-k3", "label": "Kimi K3", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "qwen-3.8", "label": "Qwen 3.8", "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard", "is_image": False},
-    {"id": "fable-5.1", "label": "Fable 5.1", "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable", "is_image": False},
-    {"id": "fable-5.2", "label": "Fable 5.2", "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable", "is_image": False},
-    {"id": "gemini-4-argon", "label": "Gemini 4 Argon", "group": "Pro", "min_plan": "pro", "quota_bucket": "standard", "is_image": False},
-    {"id": "grok-4.7", "label": "Grok 4.7", "group": "Pro", "min_plan": "pro", "quota_bucket": "standard", "is_image": False},
-]
+def candidate_base_urls(cfg: dict) -> list:
+    out = []
+    for raw in (cfg.get("api_base_url"), cfg.get("api_backup_url")):
+        u = (raw or "").strip().rstrip("/")
+        if not u:
+            continue
+        variants = [u, u[:-3].rstrip("/")] if u.endswith("/v1") else [f"{u}/v1", u]
+        for v in variants:
+            if v and v not in out:
+                out.append(v)
+    return out
 
-IMAGE_KEYWORDS = ("dall-e", "gpt-image", "imagen", "flux", "midjourney", "sdxl", "stable-diffusion", "ideogram", "image-gen", "recraft")
-SKIP_KEYWORDS = ("whisper", "tts-", "embedding", "moderation", "sora", "veo")
 
-MODELS_CACHE = {
-    "ts": 0.0,
-    "sig": "",
-    "models": [],
-    "image_models": [],
-    "status": "Не проверялось",
-    "live_count": 0,
-}
+def api_headers(api_key: str) -> dict:
+    return {
+        "Authorization": f"Bearer {api_key}",
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+    }
 
 
 def classify_model(mid: str) -> dict:
-    low = mid.lower()
-    for item in CURATED_MODELS:
-        if item["id"].lower() == low:
-            return dict(item)
+    low = (mid or "").strip().lower()
+    tail = low.split("/")[-1]
+    if low in TOKIFY_BY_ID:
+        return dict(TOKIFY_BY_ID[low])
+    if tail in TOKIFY_BY_ID:
+        m = dict(TOKIFY_BY_ID[tail])
+        m["id"] = mid
+        return m
+
     if any(k in low for k in IMAGE_KEYWORDS):
-        return {"id": mid, "label": mid, "group": "Картинки", "min_plan": "basic", "quota_bucket": "standard", "is_image": True}
-    if "deepseek" in low and "4.1" in low and "flash" in low:
-        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False}
-    if "glm" in low and "5.3" in low and "flash" in low:
-        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False}
-    if "sonnet" in low and "5.5" in low:
-        return {"id": mid, "label": mid, "group": "Basic", "min_plan": "basic", "quota_bucket": "standard", "is_image": False}
-    if "opus" in low and "5.5" in low:
-        return {"id": mid, "label": mid, "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "plus_opus", "is_image": False}
-    if "gpt-6-sol" in low:
-        return {"id": mid, "label": mid, "group": "Basic / Plus", "min_plan": "basic", "quota_bucket": "basic_restricted", "is_image": False}
-    if "fable" in low and any(v in low for v in ("5.1", "5.2", "5-1", "5-2")):
-        return {"id": mid, "label": mid, "group": "Pro • Fable (Лимит)", "min_plan": "pro", "quota_bucket": "pro_fable", "is_image": False}
-    if "gpt" in low:
-        if "astra" in low and any(v in low for v in ("6.2", "6-2", "6-astra")):
-            return {"id": mid, "label": mid, "group": "Plus • GPT (Лимит)", "min_plan": "plus", "quota_bucket": "plus_astra", "is_image": False}
-        return {"id": mid, "label": mid, "group": "Plus • GPT", "min_plan": "plus", "quota_bucket": "standard", "is_image": False}
-    if "gemini" in low:
-        if "carbon" in low:
-            return {"id": mid, "label": mid, "group": "Plus • Gemini (Лимит)", "min_plan": "plus", "quota_bucket": "plus_carbon", "is_image": False}
-        if "neon" in low:
-            return {"id": mid, "label": mid, "group": "Plus • Gemini", "min_plan": "plus", "quota_bucket": "standard", "is_image": False}
-        return {"id": mid, "label": mid, "group": "Pro", "min_plan": "pro", "quota_bucket": "standard", "is_image": False}
-    if any(k in low for k in ("deepseek", "glm", "qwen", "kimi", "k2", "k3", "yi-", "baichuan", "doubao", "minimax")):
-        return {"id": mid, "label": mid, "group": "Plus • Китайские", "min_plan": "plus", "quota_bucket": "standard", "is_image": False}
-    return {"id": mid, "label": mid, "group": "Pro", "min_plan": "pro", "quota_bucket": "standard", "is_image": False}
+        return {"id": mid, "label": mid, "weight": "medium", "group": "Картинки", "min_plan": "basic", "quota_bucket": "standard", "vision": False, "is_image": True}
+
+    vision_ok = "luna" not in low
+    # Автоклассификация сторонних моделей по весу
+    if any(k in low for k in ("thinking", "reasoning", "6.2-astra", "fable-5.1", "fable-5.2", "pro", "ultra", "max")):
+        w, plan, bucket = "heavy", "pro", ("pro_fable" if "fable" in low else "standard")
+    elif any(k in low for k in ("flash", "mini", "lite", "haiku", "luna", "5.6", "4.7", "4.8", "6-sol")):
+        w, plan, bucket = "light", "basic", ("basic_restricted" if ("opus" in low or "6-sol" in low) else "standard")
+    else:
+        w, plan, bucket = "medium", "plus", ("plus_astra" if "astra" in low else ("plus_opus" if "opus" in low else "standard"))
+
+    return {
+        "id": mid,
+        "label": mid,
+        "weight": w,
+        "group": WEIGHT_GROUP_LABEL[w],
+        "min_plan": plan,
+        "quota_bucket": bucket,
+        "vision": vision_ok,
+        "is_image": False,
+    }
+
+
+def _norm_id(s: str) -> str:
+    s = (s or "").strip().lower()
+    if "/" in s:
+        s = s.split("/")[-1]
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def resolve_live_model_id(requested: str, live_ids: list) -> str:
+    if not live_ids:
+        return requested
+    if requested in live_ids:
+        return requested
+    low = requested.lower()
+    for mid in live_ids:
+        if mid.lower() == low:
+            return mid
+    rn = _norm_id(requested)
+    for mid in live_ids:
+        if _norm_id(mid) == rn:
+            return mid
+    return requested
 
 
 def fetch_models(cfg: dict, force: bool = False):
-    api_url = (cfg.get("api_base_url") or "").rstrip("/")
+    urls = candidate_base_urls(cfg)
     api_key = (cfg.get("api_key") or "").strip()
-    sig = f"{api_url}|{api_key}"
+    sig = f"{','.join(urls)}|{api_key}"
     now = time.time()
 
     if not force and MODELS_CACHE["models"] and MODELS_CACHE["sig"] == sig and (now - MODELS_CACHE["ts"] < 300):
         return MODELS_CACHE["models"], MODELS_CACHE["image_models"]
 
-    base_map = {m["id"]: dict(m) for m in CURATED_MODELS}
     image_models = []
     def_img = (cfg.get("image_model") or "gpt-image-1").strip()
     if def_img:
         image_models.append({"id": def_img, "label": def_img})
+    seen_img = {x["id"] for x in image_models}
 
-    live_count = 0
-    status = "Ключ не задан — показаны базовые модели"
+    live_chat = []
+    live_ids = []
+    effective_url = urls[0] if urls else ""
+    status = "Ключ не задан — показаны 15 моделей tokify.sale"
 
-    if api_key and api_url:
-        try:
-            r = requests.get(
-                f"{api_url}/models",
-                headers={"Authorization": f"Bearer {api_key}", "x-api-key": api_key},
-                timeout=6,
-            )
-            if r.ok:
-                payload = r.json()
-                raw = payload.get("data", []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
-                live_chat = {}
-                seen_img = {x["id"] for x in image_models}
-                for item in raw:
-                    mid = item.get("id") if isinstance(item, dict) else str(item)
-                    if not mid or any(sk in mid.lower() for sk in SKIP_KEYWORDS):
-                        continue
-                    live_count += 1
-                    meta = classify_model(mid)
-                    if meta["is_image"]:
-                        if mid not in seen_img:
-                            image_models.append({"id": mid, "label": mid})
-                            seen_img.add(mid)
-                    else:
-                        live_chat[mid] = meta
-                for k, v in base_map.items():
-                    if k not in live_chat:
-                        live_chat[k] = v
-                base_map = live_chat
-                status = f"OK • моделей из ключа: {live_count}"
-            else:
-                status = f"Ошибка шлюза HTTP {r.status_code}"
-        except Exception as exc:
-            status = f"Ошибка связи: {str(exc)[:90]}"
+    if api_key and urls:
+        last_err = ""
+        for base in urls:
+            try:
+                r = requests.get(f"{base}/models", headers=api_headers(api_key), timeout=8)
+                if r.ok:
+                    payload = r.json()
+                    raw_items = (payload.get("data") or payload.get("models") or []) if isinstance(payload, dict) else (payload if isinstance(payload, list) else [])
+                    seen_chat = set()
+                    for item in raw_items:
+                        mid = item.get("id") if isinstance(item, dict) else str(item)
+                        if not mid or any(sk in mid.lower() for sk in SKIP_KEYWORDS):
+                            continue
+                        meta = classify_model(mid)
+                        if meta["is_image"]:
+                            if mid not in seen_img:
+                                image_models.append({"id": mid, "label": mid})
+                                seen_img.add(mid)
+                        elif mid not in seen_chat:
+                            seen_chat.add(mid)
+                            live_chat.append(meta)
+                            live_ids.append(mid)
+                    if live_chat or len(seen_img) > 1:
+                        effective_url = base
+                        status = f"OK ({len(live_ids)} мод. • {base})"
+                        break
+                    last_err = f"{base}/models пуст"
+                else:
+                    last_err = f"{base} → HTTP {r.status_code}"
+            except Exception as exc:
+                last_err = f"{base} → {str(exc)[:60]}"
+        if not live_chat:
+            status = f"Используется пресет tokify.sale ({last_err})"
+
+    chat_models = live_chat if live_chat else [dict(m) for m in TOKIFY_MODELS]
+
+    # Сортируем строго по весу: Лёгкие → Средние → Тяжёлые
+    id_order = {m["id"]: idx for idx, m in enumerate(TOKIFY_MODELS)}
+    chat_models.sort(key=lambda m: (WEIGHT_ORDER.get(m.get("weight", "medium"), 2), id_order.get(m["id"].lower(), 999), m["label"]))
+
+    if not any(m["min_plan"] == "basic" for m in chat_models) and chat_models:
+        for m in chat_models[:3]:
+            m["min_plan"] = "basic"
+            m["weight"] = "light"
+            m["group"] = WEIGHT_GROUP_LABEL["light"]
 
     for fb in ("gpt-image-1", "dall-e-3", "flux", "imagen-3"):
-        if not any(x["id"] == fb for x in image_models):
+        if fb not in seen_img:
             image_models.append({"id": fb, "label": fb})
+            seen_img.add(fb)
 
-    chat_models = list(base_map.values())
     MODELS_CACHE.update({
         "ts": now,
         "sig": sig,
+        "effective_url": effective_url,
         "models": chat_models,
+        "live_ids": live_ids,
         "image_models": image_models,
         "status": status,
-        "live_count": live_count,
+        "live_count": len(live_ids),
     })
     return chat_models, image_models
+
+
+# ============================================================
+# Обработка вложений (файлы до 10 МБ и фото)
+# ============================================================
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+TEXT_EXTS = {
+    ".txt", ".md", ".py", ".js", ".ts", ".tsx", ".jsx", ".html", ".htm", ".css", ".scss",
+    ".json", ".csv", ".tsv", ".xml", ".yaml", ".yml", ".sql", ".sh", ".bat", ".ini", ".cfg",
+    ".env", ".log", ".java", ".c", ".cpp", ".h", ".cs", ".go", ".rs", ".php", ".rb", ".swift", ".kt",
+}
+
+
+def decode_bytes_text(raw: bytes) -> str:
+    for enc in ("utf-8", "utf-8-sig", "cp1251", "latin-1"):
+        try:
+            return raw.decode(enc)
+        except Exception:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def extract_docx_text(raw: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        xml_bytes = zf.read("word/document.xml")
+    root = ET.fromstring(xml_bytes)
+    parts = []
+    for p in root.iter():
+        if p.tag.endswith("}p"):
+            texts = [t.text for t in p.iter() if t.tag.endswith("}t") and t.text]
+            if texts:
+                parts.append("".join(texts))
+    return "\n".join(parts)
+
+
+def extract_xlsx_text(raw: bytes) -> str:
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        shared = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+            for si in root.iter():
+                if si.tag.endswith("}si"):
+                    shared.append("".join(t.text for t in si.iter() if t.tag.endswith("}t") and t.text))
+        lines = []
+        sheets = [n for n in sorted(zf.namelist()) if n.startswith("xl/worksheets/sheet") and n.endswith(".xml")]
+        for sh in sheets[:5]:
+            lines.append(f"--- Лист {os.path.basename(sh)} ---")
+            sroot = ET.fromstring(zf.read(sh))
+            for row in sroot.iter():
+                if row.tag.endswith("}row"):
+                    vals = []
+                    for c in row:
+                        if not c.tag.endswith("}c"):
+                            continue
+                        t = c.attrib.get("t")
+                        v = next((el.text for el in c.iter() if el.tag.endswith("}v") and el.text is not None), "")
+                        if t == "s" and v.isdigit() and int(v) < len(shared):
+                            vals.append(shared[int(v)])
+                        else:
+                            vals.append(v)
+                    if any(vals):
+                        lines.append(" | ".join(vals))
+        return "\n".join(lines)
+
+
+def extract_pdf_text(raw: bytes) -> str:
+    if PdfReader is None:
+        return "[PDF прикреплён, но библиотека pypdf ещё не установлена — добавьте pypdf в requirements.txt]"
+    reader = PdfReader(io.BytesIO(raw))
+    chunks = []
+    for i, page in enumerate(reader.pages[:80], 1):
+        txt = (page.extract_text() or "").strip()
+        if txt:
+            chunks.append(f"--- Стр. {i} ---\n{txt}")
+    return "\n\n".join(chunks) or "[В PDF не найден текстовый слой (возможно, это скан)]"
+
+
+def parse_uploaded_files(file_list):
+    images = []       # list of {name, mime, b64, data_url}
+    text_docs = []    # list of {name, text}
+    meta_summary = [] # list of display labels
+
+    for f in file_list:
+        if not f or not f.filename:
+            continue
+        raw = f.read()
+        if len(raw) > MAX_FILE_BYTES:
+            raise ValueError(f"Файл «{f.filename}» больше 10 МБ ({len(raw) / (1024 * 1024):.1f} МБ).")
+        if not raw:
+            continue
+
+        fname = os.path.basename(f.filename)
+        ext = os.path.splitext(fname)[1].lower()
+        mime = (f.mimetype or "").lower()
+
+        if mime.startswith("image/") or ext in IMAGE_EXTS:
+            if not mime.startswith("image/"):
+                mime = {
+                    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+                    ".webp": "image/webp", ".gif": "image/gif",
+                }.get(ext, "image/jpeg")
+            b64 = base64.b64encode(raw).decode("ascii")
+            images.append({"name": fname, "mime": mime, "b64": b64, "data_url": f"data:{mime};base64,{b64}"})
+            meta_summary.append(f"🖼️ {fname}")
+        else:
+            try:
+                if ext == ".pdf":
+                    txt = extract_pdf_text(raw)
+                elif ext == ".docx":
+                    txt = extract_docx_text(raw)
+                elif ext == ".xlsx":
+                    txt = extract_xlsx_text(raw)
+                elif ext == ".zip":
+                    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                        names = zf.namelist()[:60]
+                        txt = "Содержимое ZIP-архива:\n" + "\n".join(f"- {n}" for n in names)
+                elif ext in TEXT_EXTS or mime.startswith("text/"):
+                    txt = decode_bytes_text(raw)
+                else:
+                    # Пытаемся прочитать как текст, если не бинарник
+                    sample = raw[:2048]
+                    if b"\x00" in sample:
+                        txt = f"[Бинарный файл {fname}, размер {len(raw):,} байт — текстовое содержимое недоступно]"
+                    else:
+                        txt = decode_bytes_text(raw)
+            except Exception as exc:
+                txt = f"[Не удалось разобрать файл {fname}: {exc}]"
+
+            if len(txt) > 180000:
+                txt = txt[:180000] + "\n... [текст обрезан до 180 000 символов]"
+            text_docs.append({"name": fname, "text": txt})
+            meta_summary.append(f"📎 {fname}")
+
+    return images, text_docs, meta_summary
+
+
+# ============================================================
+# Генерация изображений (шлюз + резервный генератор)
+# ============================================================
+
+def extract_image_from_chat_json(res_json: dict):
+    choices = res_json.get("choices") or []
+    if not choices:
+        return None
+    msg = choices[0].get("message") or {}
+    if isinstance(msg.get("images"), list) and msg["images"]:
+        first = msg["images"][0]
+        if isinstance(first, dict):
+            url = (first.get("image_url") or {}).get("url") or first.get("url")
+            if url:
+                return url
+    content = msg.get("content")
+    if isinstance(content, list):
+        for blk in content:
+            if isinstance(blk, dict):
+                if blk.get("type") == "image_url":
+                    url = (blk.get("image_url") or {}).get("url")
+                    if url:
+                        return url
+                if blk.get("b64_json"):
+                    return f"data:image/png;base64,{blk['b64_json']}"
+        content = "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
+    if isinstance(content, str):
+        m_data = re.search(r"(data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)", content)
+        if m_data:
+            return m_data.group(1)
+        m_md = re.search(r"!\[[^\]]*\]\((https?://[^\s)]+)\)", content)
+        if m_md:
+            return m_md.group(1)
+    return None
+
+
+def generate_image_internal(prompt: str, size: str, img_model: str, cfg: dict):
+    api_key = (cfg.get("api_key") or "").strip()
+    urls = candidate_base_urls(cfg)
+    eff_url = MODELS_CACHE.get("effective_url") or (urls[0] if urls else "")
+    last_err = ""
+
+    # 1) Пробуем /images/generations на основном шлюзе
+    if api_key and eff_url:
+        hdrs = api_headers(api_key)
+        try:
+            r = requests.post(
+                f"{eff_url}/images/generations",
+                headers=hdrs,
+                json={"model": img_model, "prompt": prompt, "size": size, "n": 1},
+                timeout=45,
+            )
+            if r.ok:
+                items = r.json().get("data") or []
+                if items:
+                    url = items[0].get("url") or (f"data:image/png;base64,{items[0]['b64_json']}" if items[0].get("b64_json") else None)
+                    if url:
+                        return url, img_model, ""
+            else:
+                last_err = f"Шлюз HTTP {r.status_code}"
+        except Exception as exc:
+            last_err = str(exc)[:120]
+
+    # 2) Резервный генератор на сервере Render (скачиваем на сервере → отдаём base64, работает в РФ без VPN)
+    if cfg.get("enable_free_image_fallback", "1") == "1":
+        w, h = 1024, 1024
+        if size == "1024x1792":
+            w, h = 768, 1280
+        elif size == "1792x1024":
+            w, h = 1280, 768
+        seed = secrets.randbelow(999999)
+        encoded = urllib.parse.quote(prompt[:600], safe="")
+        fallback_url = f"https://image.pollinations.ai/prompt/{encoded}?width={w}&height={h}&seed={seed}&nologo=true"
+        try:
+            fr = requests.get(fallback_url, timeout=45)
+            if fr.ok and fr.headers.get("content-type", "").startswith("image/") and len(fr.content) > 1000:
+                ctype = fr.headers.get("content-type", "image/jpeg").split(";")[0]
+                b64 = base64.b64encode(fr.content).decode("ascii")
+                return f"data:{ctype};base64,{b64}", "Fed.ai Image (резерв)", ""
+            last_err = f"Резервный генератор вернул HTTP {fr.status_code}"
+        except Exception as exc:
+            last_err = f"Резервный генератор недоступен: {str(exc)[:100]}"
+
+    return None, img_model, last_err or "Шлюз не поддерживает генерацию картинок"
 
 
 # ============================================================
@@ -649,9 +967,15 @@ def add_image_usage(user_id: str, inc: int = 1):
         db.close()
 
 
-def estimate_tokens(messages: list, reply_text: str = "") -> int:
-    chars = sum(len(str(m.get("content", ""))) for m in messages) + len(reply_text)
-    return max(25, int(chars / 3.2) + len(messages) * 35)
+def estimate_tokens(messages: list, reply_text: str = "", img_count: int = 0) -> int:
+    chars = 0
+    for m in messages:
+        c = m.get("content", "")
+        if isinstance(c, list):
+            chars += sum(len(str(b.get("text", ""))) for b in c if isinstance(b, dict))
+        else:
+            chars += len(str(c))
+    return max(25, int((chars + len(reply_text)) / 3.2) + len(messages) * 35 + img_count * 750)
 
 
 def mask_secret(val: str) -> str:
@@ -659,38 +983,6 @@ def mask_secret(val: str) -> str:
     if not s:
         return ""
     return ("*" * len(s)) if len(s) <= 10 else f"{s[:6]}...{s[-4:]}"
-
-
-def extract_image_from_chat_json(res_json: dict):
-    choices = res_json.get("choices") or []
-    if not choices:
-        return None
-    msg = choices[0].get("message") or {}
-    if isinstance(msg.get("images"), list) and msg["images"]:
-        first = msg["images"][0]
-        if isinstance(first, dict):
-            url = (first.get("image_url") or {}).get("url") or first.get("url")
-            if url:
-                return url
-    content = msg.get("content")
-    if isinstance(content, list):
-        for blk in content:
-            if isinstance(blk, dict):
-                if blk.get("type") == "image_url":
-                    url = (blk.get("image_url") or {}).get("url")
-                    if url:
-                        return url
-                if blk.get("b64_json"):
-                    return f"data:image/png;base64,{blk['b64_json']}"
-        content = "\n".join(str(b.get("text", "")) for b in content if isinstance(b, dict))
-    if isinstance(content, str):
-        m_data = re.search(r"(data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+)", content)
-        if m_data:
-            return m_data.group(1)
-        m_md = re.search(r"!\[[^\]]*\]\((https?://[^\s)]+)\)", content)
-        if m_md:
-            return m_md.group(1)
-    return None
 
 
 init_db()
@@ -854,22 +1146,107 @@ def api_pay_tbank(user):
     return jsonify({"ok": True, "status": status, "message": msg})
 
 
+def call_gateway_chat(cfg: dict, model_id: str, api_messages: list, attached_images: list):
+    api_key = (cfg.get("api_key") or "").strip()
+    urls = candidate_base_urls(cfg)
+    if MODELS_CACHE.get("effective_url") in urls:
+        urls.remove(MODELS_CACHE["effective_url"])
+        urls.insert(0, MODELS_CACHE["effective_url"])
+
+    hdrs = api_headers(api_key)
+    last_resp = None
+    last_exc = None
+
+    for base in urls:
+        try:
+            r = requests.post(
+                f"{base}/chat/completions",
+                headers=hdrs,
+                json={"model": model_id, "messages": api_messages},
+                timeout=90,
+            )
+            # Если /chat/completions отсутствует на этом URL — пробуем Anthropic /messages
+            if r.status_code == 404 and "model" not in r.text.lower():
+                anth_msgs = []
+                for idx, m in enumerate(api_messages):
+                    if m.get("role") == "system":
+                        continue
+                    role = "assistant" if m.get("role") == "assistant" else "user"
+                    c = m.get("content", "")
+                    if isinstance(c, list):
+                        blocks = []
+                        for blk in c:
+                            if blk.get("type") == "text":
+                                blocks.append({"type": "text", "text": blk.get("text", "")})
+                            elif blk.get("type") == "image_url":
+                                url_val = (blk.get("image_url") or {}).get("url", "")
+                                if url_val.startswith("data:"):
+                                    header, b64data = url_val.split(",", 1)
+                                    mtype = header.split(";")[0].replace("data:", "")
+                                    blocks.append({"type": "image", "source": {"type": "base64", "media_type": mtype, "data": b64data}})
+                        anth_msgs.append({"role": role, "content": blocks})
+                    else:
+                        anth_msgs.append({"role": role, "content": str(c)})
+                r = requests.post(
+                    f"{base}/messages",
+                    headers=hdrs,
+                    json={"model": model_id, "max_tokens": 4096, "system": DRAW_SYSTEM_PROMPT, "messages": anth_msgs},
+                    timeout=90,
+                )
+
+            if r.ok:
+                MODELS_CACHE["effective_url"] = base
+                return r, None
+            last_resp = r
+            # При 401/403/429 не перебираем дальше (проблема ключа или лимита)
+            if r.status_code in (401, 403, 429):
+                break
+        except Exception as exc:
+            last_exc = exc
+            continue
+
+    return last_resp, last_exc
+
+
 @app.route("/api/chat", methods=["POST"])
 @login_required
 def api_chat(user):
-    data = request.get_json(silent=True) or {}
-    model_id = (data.get("model") or "claude-sonnet-5.5").strip()
-    messages = data.get("messages") or []
-    if not messages:
+    # Поддержка как multipart/form-data (с файлами и фото), так и JSON
+    attached_images = []
+    text_docs = []
+    if request.content_type and "multipart/form-data" in request.content_type:
+        requested_model = (request.form.get("model") or "").strip()
+        try:
+            history = json.loads(request.form.get("messages") or "[]")
+        except Exception:
+            history = []
+        prompt_text = (request.form.get("prompt") or "").strip()
+        try:
+            attached_images, text_docs, _ = parse_uploaded_files(request.files.getlist("files"))
+        except ValueError as ve:
+            return jsonify({"error": str(ve)}), 400
+    else:
+        data = request.get_json(silent=True) or {}
+        requested_model = (data.get("model") or "").strip()
+        history = data.get("messages") or []
+        prompt_text = ""
+
+    if not history and not prompt_text and not attached_images and not text_docs:
         return jsonify({"error": "Пустое сообщение"}), 400
 
     cfg = get_settings()
     plans = build_plans(cfg)
     chat_models, _ = fetch_models(cfg, force=False)
+    live_ids = MODELS_CACHE.get("live_ids") or []
+
+    model_id = resolve_live_model_id(requested_model, live_ids) if requested_model else (chat_models[0]["id"])
     model_meta = next((m for m in chat_models if m["id"] == model_id), classify_model(model_id))
 
     if not is_model_allowed(model_meta, user):
         return jsonify({"error": f"Модель «{model_meta['label']}» доступна с тарифа {model_meta['min_plan'].upper()}."}), 403
+
+    if attached_images and not model_meta.get("vision", True):
+        return jsonify({"error": f"Модель «{model_meta['label']}» не поддерживает фото (Vision). Выберите любую другую модель."}), 400
 
     unlimited = bool(user["is_admin"] and user["plan"] == "admin")
     quota = get_model_quota(model_meta, user, plans)
@@ -878,43 +1255,82 @@ def api_chat(user):
     if not unlimited and used_before >= quota:
         return jsonify({"error": f"Квота для «{model_meta['label']}» исчерпана ({used_before:,} / {quota:,})."}), 429
 
+    # Собираем сообщения для API
+    api_messages = [{"role": "system", "content": DRAW_SYSTEM_PROMPT}]
+    for m in history:
+        role = "assistant" if m.get("role") == "assistant" else "user"
+        api_messages.append({"role": role, "content": str(m.get("content", ""))})
+
+    # Если передан multipart-запрос, прикрепляем текст файлов и картинки к последнему сообщению пользователя
+    if request.content_type and "multipart/form-data" in request.content_type:
+        full_user_text = prompt_text or ("Проанализируй прикреплённые материалы." if (attached_images or text_docs) else "")
+        for doc in text_docs:
+            full_user_text += f"\n\n[Файл: {doc['name']}]\n{doc['text']}\n[/Файл]"
+
+        if attached_images:
+            content_blocks = [{"type": "text", "text": full_user_text}]
+            for img in attached_images:
+                content_blocks.append({"type": "image_url", "image_url": {"url": img["data_url"]}})
+            api_messages.append({"role": "user", "content": content_blocks})
+        else:
+            api_messages.append({"role": "user", "content": full_user_text})
+
     api_key = (cfg.get("api_key") or "").strip()
-    api_url = (cfg.get("api_base_url") or "").rstrip("/")
     reply_text = ""
     image_url = None
     actual_tokens = None
 
-    if api_key and api_url:
-        try:
-            r = requests.post(
-                f"{api_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}", "x-api-key": api_key, "Content-Type": "application/json"},
-                json={"model": model_id, "messages": messages},
-                timeout=75,
-            )
-            if not r.ok:
-                return jsonify({"error": f"Ошибка шлюза ({r.status_code}): {r.text[:240]}"}), 502
-            j = r.json()
-            image_url = extract_image_from_chat_json(j)
-            if "choices" in j and j["choices"]:
-                c = j["choices"][0].get("message", {}).get("content", "")
-                reply_text = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text") if isinstance(c, list) else str(c or "")
-            elif "content" in j and isinstance(j["content"], list):
-                reply_text = "".join(b.get("text", "") for b in j["content"] if b.get("type") == "text")
-            uobj = j.get("usage") or {}
-            if "total_tokens" in uobj:
-                actual_tokens = int(uobj["total_tokens"])
-            elif "input_tokens" in uobj or "output_tokens" in uobj:
-                actual_tokens = int(uobj.get("input_tokens", 0)) + int(uobj.get("output_tokens", 0))
-        except Exception as exc:
-            return jsonify({"error": f"Сбой соединения со шлюзом: {exc}"}), 502
+    if api_key:
+        r, exc = call_gateway_chat(cfg, model_id, api_messages, attached_images)
+        if exc and r is None:
+            return jsonify({"error": f"Сбой соединения со шлюзом (проверены основной и резервный URL): {exc}"}), 502
+        if r is None or not r.ok:
+            code = r.status_code if r is not None else 502
+            body = (r.text[:220] if r is not None else "")
+            if code == 429:
+                return jsonify({"error": "Превышен лимит шлюза (до 10 запросов в минуту). Подождите 5–10 секунд и повторите."}), 429
+            return jsonify({"error": f"Ошибка шлюза ({code}) для «{model_id}»: {body}"}), 502
+
+        j = r.json()
+        image_url = extract_image_from_chat_json(j)
+        if "choices" in j and j["choices"]:
+            c = j["choices"][0].get("message", {}).get("content", "")
+            reply_text = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text") if isinstance(c, list) else str(c or "")
+        elif "content" in j and isinstance(j["content"], list):
+            reply_text = "".join(b.get("text", "") for b in j["content"] if isinstance(b, dict) and b.get("type") == "text")
+
+        uobj = j.get("usage") or {}
+        if "total_tokens" in uobj:
+            actual_tokens = int(uobj["total_tokens"])
+        elif "input_tokens" in uobj or "output_tokens" in uobj:
+            actual_tokens = int(uobj.get("input_tokens", 0)) + int(uobj.get("output_tokens", 0))
     else:
         reply_text = (
             f"[{model_meta['label']} • {user['plan'].upper()}]\n"
-            f"API-ключ ещё не вставлен. Откройте меню → Admin panel → «API-ключи» и сохраните ваш ключ."
+            f"API-ключ ещё не вставлен. Откройте меню → Admin panel → «API-ключи», вставьте ключ от tokify.sale и сохраните."
         )
 
-    spent = actual_tokens if (actual_tokens and actual_tokens > 0) else estimate_tokens(messages, reply_text)
+    # Автоматическая генерация картинки, если модель сама решила нарисовать через [[DRAW: ...]]
+    draw_match = re.search(r"\[\[DRAW:\s*(.+?)\]\]", reply_text, flags=re.DOTALL | re.IGNORECASE)
+    img_used_val = None
+    if draw_match and not image_url:
+        draw_prompt = draw_match.group(1).strip()
+        reply_text = re.sub(r"\[\[DRAW:\s*.+?\]\]", "", reply_text, flags=re.DOTALL | re.IGNORECASE).strip()
+        eff_plan = plans.get(user["plan"], plans["basic"])
+        cur_img_used = get_image_usage(user["id"])
+        if unlimited or cur_img_used < eff_plan["image_limit"]:
+            gen_url, _, gen_err = generate_image_internal(draw_prompt, "1024x1024", cfg.get("image_model", "gpt-image-1"), cfg)
+            if gen_url:
+                image_url = gen_url
+                if not unlimited:
+                    add_image_usage(user["id"], 1)
+                    img_used_val = cur_img_used + 1
+            elif gen_err:
+                reply_text = (reply_text + f"\n\n(Не удалось сгенерировать изображение: {gen_err})").strip()
+        else:
+            reply_text = (reply_text + "\n\n(Дневной лимит генерации картинок исчерпан.)").strip()
+
+    spent = actual_tokens if (actual_tokens and actual_tokens > 0) else estimate_tokens(api_messages, reply_text, len(attached_images))
     if not unlimited:
         add_token_usage(user["id"], model_id, spent)
 
@@ -924,6 +1340,7 @@ def api_chat(user):
         "used_tokens": 0 if unlimited else (used_before + spent),
         "quota_tokens": quota,
         "unlimited": unlimited,
+        "image_used": img_used_val,
     })
 
 
@@ -948,50 +1365,10 @@ def api_generate_image(user):
     if not unlimited and img_used >= img_limit:
         return jsonify({"error": f"Лимит картинок исчерпан ({img_used}/{img_limit})."}), 429
 
-    api_key = (cfg.get("api_key") or "").strip()
-    api_url = (cfg.get("api_base_url") or "").rstrip("/")
     img_model = (data.get("model") or cfg.get("image_model") or "gpt-image-1").strip()
-    if not api_key or not api_url:
-        return jsonify({"error": "Сначала добавьте API-ключ в Admin panel."}), 400
-
-    headers = {"Authorization": f"Bearer {api_key}", "x-api-key": api_key, "Content-Type": "application/json"}
-    image_url = None
-    last_err = ""
-
-    try:
-        r = requests.post(
-            f"{api_url}/images/generations",
-            headers=headers,
-            json={"model": img_model, "prompt": prompt, "size": size, "n": 1},
-            timeout=90,
-        )
-        if r.ok:
-            items = (r.json().get("data") or [])
-            if items:
-                image_url = items[0].get("url") or (f"data:image/png;base64,{items[0]['b64_json']}" if items[0].get("b64_json") else None)
-        else:
-            last_err = f"HTTP {r.status_code}: {r.text[:180]}"
-    except Exception as exc:
-        last_err = str(exc)
-
+    image_url, used_model, err = generate_image_internal(prompt, size, img_model, cfg)
     if not image_url:
-        try:
-            r2 = requests.post(
-                f"{api_url}/chat/completions",
-                headers=headers,
-                json={"model": img_model, "messages": [{"role": "user", "content": f"Generate an image ({size}): {prompt}"}]},
-                timeout=90,
-            )
-            if r2.ok:
-                image_url = extract_image_from_chat_json(r2.json())
-            elif not last_err:
-                last_err = f"HTTP {r2.status_code}: {r2.text[:180]}"
-        except Exception as exc:
-            if not last_err:
-                last_err = str(exc)
-
-    if not image_url:
-        return jsonify({"error": f"Модель «{img_model}» не вернула картинку ({last_err or 'проверьте модель картинок в Admin panel'})."}), 502
+        return jsonify({"error": f"Не удалось создать картинку: {err}"}), 502
 
     if not unlimited:
         add_image_usage(user["id"], 1)
@@ -999,7 +1376,7 @@ def api_generate_image(user):
     return jsonify({
         "ok": True,
         "image_url": image_url,
-        "model": img_model,
+        "model": used_model,
         "used": 0 if unlimited else (img_used + 1),
         "limit": img_limit,
         "unlimited": unlimited,
@@ -1051,12 +1428,12 @@ def api_admin_settings(admin_user):
     data = request.get_json(silent=True) or {}
     updates = {}
 
-    if "api_base_url" in data:
-        url = (data.get("api_base_url") or "").strip().rstrip("/")
-        if url and not url.startswith(("http://", "https://")):
-            return jsonify({"error": "url-base должен начинаться с https:// или http://"}), 400
-        if url:
-            updates["api_base_url"] = url
+    for url_key in ("api_base_url", "api_backup_url"):
+        if url_key in data:
+            url = (data.get(url_key) or "").strip().rstrip("/")
+            if url and not url.startswith(("http://", "https://")):
+                return jsonify({"error": f"{url_key} должен начинаться с https:// или http://"}), 400
+            updates[url_key] = url
 
     if (data.get("api_key") or "").strip():
         updates["api_key"] = data["api_key"].strip()
@@ -1072,10 +1449,12 @@ def api_admin_settings(admin_user):
 
     if "auto_approve_payments" in data:
         updates["auto_approve_payments"] = "1" if data["auto_approve_payments"] else "0"
+    if "enable_free_image_fallback" in data:
+        updates["enable_free_image_fallback"] = "1" if data["enable_free_image_fallback"] else "0"
 
     if updates:
         set_settings(updates)
-        if any(k in updates for k in ("api_key", "api_base_url", "image_model")):
+        if any(k in updates for k in ("api_key", "api_base_url", "api_backup_url", "image_model")):
             MODELS_CACHE["ts"] = 0.0
             fetch_models(get_settings(), force=True)
 
