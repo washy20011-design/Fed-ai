@@ -1,3 +1,4 @@
+import {poolStream,markSuccess} from './key-pool.js';
 import { EFFORTS, DEFAULT_LLM_API_KEY, DEFAULT_IMAGE_MODEL } from './config.js';
 
 export function estimateTokens(text) {
@@ -84,30 +85,7 @@ function apiKey(settings) {
   return String(settings.apiKey || '').trim() || DEFAULT_LLM_API_KEY;
 }
 async function openStream(messages, model, effort, settings, maxTokens, signal) {
-  const payload = llmPayload(messages, model, effort, maxTokens);
-  let lastError = null;
-  for (const base of bases(settings)) {
-    try {
-      const res = await fetch(`${base}/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey(settings)}` },
-        body: JSON.stringify(payload),
-        signal
-      });
-      if (!res.ok) {
-        const text = await res.text().catch(() => '');
-        const err = new Error(`LLM ${res.status}: ${text.slice(0, 500)}`);
-        err.status = res.status;
-        throw err;
-      }
-      return { res, base };
-    } catch (e) {
-      lastError = e;
-      if (e?.name === 'AbortError') throw e;
-      if (e?.status && ![429, 502, 503, 504].includes(e.status)) throw e;
-    }
-  }
-  throw lastError || new Error('LLM gateway недоступен');
+  return poolStream(llmPayload(messages, model, effort, maxTokens),settings,signal);
 }
 export async function* iterLLM(messages, model, effort, settings, opts = {}) {
   const maxTokens = opts.maxTokens ?? (settings.maxOutputTokens > 0 ? Math.min(settings.maxOutputTokens, 32768) : null);
@@ -124,6 +102,7 @@ export async function* iterLLM(messages, model, effort, settings, opts = {}) {
     try {
       stream = await openStream(work, model, effort, settings, maxTokens, opts.signal);
     } catch (e) {
+      if (opts.signal?.aborted) throw new DOMException('Остановлено', 'AbortError');
       yield { type: 'error', message: e.message || String(e) };
       return;
     }
@@ -179,6 +158,7 @@ export async function* iterLLM(messages, model, effort, settings, opts = {}) {
     } finally {
       try { await reader.cancel(); reader.releaseLock(); } catch {}
     }
+    markSuccess(stream.entry);
     const part = chunkText.join('');
     const needMore = ['length', 'max_tokens', 'max_output_tokens', 'model_context_window_exceeded'].includes(finish);
     if (needMore && round < continueLimit) {
@@ -216,25 +196,15 @@ export async function fetchModels(settings, signal) {
   return { ids: [], base: '' };
 }
 export async function generateImage(prompt, settings, signal) {
-  const model = settings.imageModel || DEFAULT_IMAGE_MODEL;
-  for (const base of bases(settings)) {
-    try {
-      const res = await fetch(`${base}/images/generations`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey(settings)}` },
-        body: JSON.stringify({ model, prompt, size: '1024x1024' }),
-        signal
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
-      const url = data.data?.[0]?.url || data.data?.[0]?.b64_json;
-      if (!url) throw new Error('Шлюз не вернул изображение');
-      return { ok: true, url: url.startsWith('data:') || url.startsWith('http') ? url : `data:image/png;base64,${url}`, provider: base };
-    } catch (e) {
-      if (e?.name === 'AbortError') throw e;
-      lastImageError = e;
-    }
+  try {
+    const stream = await poolStream({_operation:'image',model:settings.imageModel||DEFAULT_IMAGE_MODEL,prompt,size:'1024x1024'},settings,signal);
+    const data = await stream.res.json();
+    const item = data.data?.[0];
+    if (!item?.url && !item?.b64_json) throw Error('Шлюз не вернул изображение');
+    markSuccess(stream.entry);
+    return {ok:true,url:item.url||`data:image/png;base64,${item.b64_json}`,provider:stream.base};
+  } catch (e) {
+    if (signal?.aborted) throw new DOMException('Остановлено','AbortError');
+    return {ok:false,error:e.message};
   }
-  return { ok: false, error: lastImageError?.message || 'Не удалось создать изображение' };
 }
-let lastImageError = null;
