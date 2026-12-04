@@ -8,6 +8,7 @@ import io
 import json
 import mimetypes
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -3873,8 +3874,11 @@ def studio_tree_summary(user_id: int, limit: int = 250) -> str:
     return "Файлы (первые %d):\n" % len(merged) + "\n".join("- " + p for p in merged)
 
 
+DSML_OR_TOOL_LEAK_RE = re.compile(r"<\s*[｜|]\s*DSML\s*[｜|]|\[\[TOOL\]\]", re.IGNORECASE)
+
+
 def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
-    """Парсит стандартный [[TOOL]]/JSON и DSML invoke/parameter вызовы."""
+    """Парсит стандартный [[TOOL]]/JSON и устойчивые к пробелам DSML-вызовы."""
     if not text:
         return None
 
@@ -3906,10 +3910,10 @@ def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
         return {"name": str(data["name"]).strip(),
                 "args": args if isinstance(args, dict) else {}}
 
-    # 2. DSML от прокси-шлюзов:
-    # <|DSML|invoke name="read_file"><|DSML|parameter name="path">"app.py"</|DSML|parameter></|DSML|invoke>
+    # 2. DSML от прокси-шлюзов. Допускаем пробелы вокруг | / ｜ и битый синтаксис параметров.
     dsml = re.search(
-        r"<[｜|]DSML[｜|]invoke\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</[｜|]DSML[｜|]invoke>",
+        r"<\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)"
+        r"</\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s*>",
         text, re.S | re.I)
     if not dsml:
         return None
@@ -3918,7 +3922,8 @@ def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
     body = dsml.group(2) or ""
     t_args: Dict[str, Any] = {}
     for pm in re.finditer(
-            r"<[｜|]DSML[｜|]parameter\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</[｜|]DSML[｜|]parameter>",
+            r"<\s*[｜|]\s*DSML\s*[｜|]\s*parameter\s+name=[\"']([^\"']+)[\"']"
+            r"(?:[^>]*>|:\s*)([\s\S]*?)</\s*[｜|]\s*DSML\s*[｜|]\s*parameter\s*>",
             body, re.S | re.I):
         p_key = pm.group(1).strip()
         p_raw = pm.group(2).strip()
@@ -4074,6 +4079,31 @@ def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[s
         return {"ok": False, "result": f"Ошибка инструмента: {exc}"}
 
 
+def _stream_with_heartbeat(stream):
+    """Читает итератор модели в фоне и не даёт SSE-потоку молчать дольше 10 секунд."""
+    events: "queue.Queue[Any]" = queue.Queue()
+
+    def worker():
+        try:
+            for event in stream:
+                events.put(event)
+        except Exception as exc:
+            events.put(("error", f"Исключение стрима модели ({type(exc).__name__}): {exc}"))
+        finally:
+            events.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+    while True:
+        try:
+            event = events.get(timeout=10.0)
+        except queue.Empty:
+            yield ("ping", None)
+            continue
+        if event is None:
+            break
+        yield event
+
+
 @app.route("/api/studio/agent", methods=["POST"])
 @admin_required
 def api_studio_agent():
@@ -4111,51 +4141,148 @@ def api_studio_agent():
         usage_total = {"prompt": 0, "completion": 0, "cached": 0}
         started = time.time()
         final_text = ""
-        for step in range(max_steps):
-            parts: List[str] = []
-            info: Dict[str, Any] = {}
-            for ev, payload in iter_llm(convo, model, effort):
-                if ev == "delta":
-                    parts.append(payload)
-                    yield sse("delta", {"text": payload, "step": step})
-                elif ev == "usage":
-                    for k in ("prompt", "completion", "cached"):
-                        usage_total[k] += int(payload.get(k) or 0)
-                elif ev == "info":
-                    info = payload
-                elif ev == "error":
-                    yield sse("error", {"message": str(payload)})
-            text = "".join(parts)
-            final_text = text
-            tool = parse_tool_call(text)
-            if not tool:
-                break
-            clean = re.sub(r"\[\[TOOL\]\].*?(\[\[/TOOL\]\]|$)", "", text, flags=re.S).strip()
-            name = tool["name"]
-            args = tool.get("args") or {}
-            yield sse("tool", {"name": name, "args": args, "status": "running", "step": step})
-            t0 = time.time()
-            result = studio_tool(user, name, args)
-            yield sse("tool", {
-                "name": name, "args": args, "status": "done", "ok": result.get("ok"),
-                "elapsed": round(time.time() - t0, 2),
-                "summary": (result.get("result") or "")[:1500],
-                "step": step,
-            })
-            convo.append({"role": "assistant", "content": text})
-            convo.append({"role": "user", "content":
-                          f"Результат инструмента {name}:\n{(result.get('result') or '')[:30000]}\n\n"
-                          f"Продолжай. Если задача решена — ответь обычным текстом без [[TOOL]]."})
-        else:
-            yield sse("notice", {"message": f"Достигнут лимит шагов ({max_steps}). Напишите «продолжай»."})
+        had_error = False
 
-        # учёт токенов студии (отдельный «чат»-лог: chat_id = null, model + effort)
-        record = record_usage(user["id"], model, None, max(1, usage_total["prompt"] or estimate_tokens(final_text)),
-                              usage_total["completion"], effort, cached_tokens=usage_total["cached"])
-        yield sse("done", {"usage": usage_total, "charged": record["total"],
-                           "elapsed": round(time.time() - started, 1),
-                           "changes": work_changes(user["id"]),
-                           "me": public_user(q("SELECT * FROM users WHERE id=?", (user["id"],))[0])})
+        try:
+            for step in range(max_steps):
+                parts: List[str] = []
+                info: Dict[str, Any] = {}
+                step_error = ""
+                stream = _stream_with_heartbeat(iter_llm(convo, model, effort))
+                for ev, payload in stream:
+                    if ev == "ping":
+                        yield ": ping\n\n"
+                    elif ev == "delta":
+                        parts.append(payload)
+                        yield sse("delta", {"text": payload, "step": step})
+                    elif ev == "usage":
+                        for k in ("prompt", "completion", "cached"):
+                            usage_total[k] += int(payload.get(k) or 0)
+                    elif ev == "info":
+                        info = payload
+                    elif ev == "error":
+                        step_error = str(payload)
+                        had_error = True
+                        yield sse("error", {
+                            "title": f"Ошибка модели на шаге {step + 1}",
+                            "message": step_error,
+                        })
+                        break
+
+                if step_error:
+                    break
+
+                text = "".join(parts)
+                final_text = text
+                if not text.strip():
+                    had_error = True
+                    yield sse("error", {
+                        "title": f"Пустой ответ модели (шаг {step + 1})",
+                        "message": "Шлюз закрыл поток без текста. Возможные причины: переполнение контекста, лимит токенов или таймаут провайдера.",
+                    })
+                    break
+
+                tool = parse_tool_call(text)
+                if not tool:
+                    if DSML_OR_TOOL_LEAK_RE.search(text):
+                        had_error = True
+                        yield sse("error", {
+                            "title": "Сломанный вызов инструмента (DSML / TOOL)",
+                            "message": "Модель вернула повреждённый тег вызова инструмента, который не удалось разобрать. Повторите запрос или снизьте уровень усилий.",
+                        })
+                    break
+
+                name = tool["name"]
+                args = tool.get("args") or {}
+                yield sse("tool", {"name": name, "args": args, "status": "running", "step": step})
+                t0 = time.time()
+                try:
+                    result = studio_tool(user, name, args)
+                    if not isinstance(result, dict):
+                        result = {"ok": False, "result": str(result)}
+                except Exception as exc:
+                    result = {"ok": False, "result": f"Необработанная ошибка инструмента: {exc}"}
+                yield sse("tool", {
+                    "name": name, "args": args, "status": "done", "ok": result.get("ok"),
+                    "elapsed": round(time.time() - t0, 2),
+                    "summary": str(result.get("result") or "")[:1500],
+                    "step": step,
+                })
+                if not result.get("ok"):
+                    yield sse("error", {
+                        "title": f"Ошибка инструмента {name}",
+                        "message": str(result.get("result") or "Неизвестная ошибка")[:600],
+                    })
+
+                convo.append({"role": "assistant", "content": text})
+                convo.append({"role": "user", "content":
+                              f"Результат инструмента {name}:\n{str(result.get('result') or '')[:30000]}\n\n"
+                              f"Продолжай. Если задача решена — ответь обычным текстом без [[TOOL]]."})
+
+                if len(convo) > 10:
+                    for old_msg in convo[2:-6]:
+                        if old_msg.get("role") == "user":
+                            old_content = str(old_msg.get("content") or "")
+                            if len(old_content) > 6000:
+                                old_msg["content"] = old_content[:4000] + "\n… [старый вывод инструмента сокращён для экономии контекста]"
+            else:
+                had_error = True
+                yield sse("error", {
+                    "title": f"Достигнут лимит шагов ({max_steps})",
+                    "message": "Агент не успел завершить задачу за отведённое число шагов. Напишите «продолжай».",
+                })
+        except Exception as exc:
+            had_error = True
+            yield sse("error", {
+                "title": f"Внутренний сбой Fed Code ({type(exc).__name__})",
+                "message": f"{exc}\n{traceback.format_exc()[-400:]}",
+            })
+
+        try:
+            record = record_usage(
+                user["id"], model, None,
+                max(1, usage_total["prompt"] or estimate_tokens(final_text)),
+                usage_total["completion"], effort,
+                cached_tokens=usage_total["cached"],
+            )
+            charged = int(record.get("total") or 0)
+        except Exception as exc:
+            had_error = True
+            charged = 0
+            yield sse("error", {
+                "title": f"Ошибка учёта токенов Fed Code ({type(exc).__name__})",
+                "message": str(exc),
+            })
+
+        try:
+            changes = work_changes(user["id"])
+        except Exception as exc:
+            had_error = True
+            changes = []
+            yield sse("error", {
+                "title": "Ошибка получения изменений Fed Code",
+                "message": str(exc),
+            })
+
+        try:
+            me = public_user(q("SELECT * FROM users WHERE id=?", (user["id"],))[0])
+        except Exception as exc:
+            had_error = True
+            me = None
+            yield sse("error", {
+                "title": "Ошибка получения профиля Fed Code",
+                "message": str(exc),
+            })
+
+        yield sse("done", {
+            "ok": not had_error,
+            "had_error": had_error,
+            "usage": usage_total,
+            "charged": charged,
+            "elapsed": round(time.time() - started, 1),
+            "changes": changes,
+            "me": me,
+        })
 
     return Response(stream_with_context(generate()), mimetype="text/event-stream",
                     headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
