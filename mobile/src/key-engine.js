@@ -1,5 +1,5 @@
 export const PROVIDERS={compatible:{name:'OpenAI-совместимый / AnyModel / Custom',base:''},openai:{name:'OpenAI',base:'https://api.openai.com/v1'},openrouter:{name:'OpenRouter',base:'https://openrouter.ai/api/v1'},anthropic:{name:'Anthropic',base:'https://api.anthropic.com/v1'},gemini:{name:'Gemini',base:'https://generativelanguage.googleapis.com/v1beta'}};
-export const retryable=status=>[401,402,403,429,500,502,503,504].includes(status);
+export const retryable=status=>[401,402,403,429,500,501,502,503,504].includes(status);
 export function suitable(entry,model){return entry.enabled!==false&&(!entry.models?.length||entry.models.includes(model));}
 export function validateEntry(e){if(!String(e.key||'').trim())throw Error('Введите API-ключ');const u=new URL(e.baseUrl||PROVIDERS[e.provider]?.base||'');if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('Base URL должен быть HTTPS без пароля, query и fragment');return {...e,label:String(e.label||'Ключ').slice(0,100),key:e.key.trim(),baseUrl:u.href.replace(/\/$/,''),enabled:e.enabled!==false,models:(e.models||[]).map(v=>v.trim()).filter(Boolean)};}
 function text(content){return typeof content==='string'?content:(content||[]).filter(p=>p.type==='text').map(p=>p.text).join('\n');}

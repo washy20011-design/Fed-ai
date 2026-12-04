@@ -34,7 +34,11 @@ export function usageDoc(uid, month) { return doc(firestore, 'users', uid, 'usag
 
 export async function ensureProfile(user, name) {
   const ref = userDoc(user.uid);
-  const snap = await getDoc(ref);
+  let snap;
+  try { snap = await getDoc(ref); } catch (error) {
+    if (!['unavailable','deadline-exceeded'].includes(error.code)) throw error;
+    return {id:user.uid,email:user.email||'',name:name||user.displayName||'Друг',offline:true};
+  }
   const now = new Date().toISOString();
   const isOwner = (user.email || '').toLowerCase() === 'washy20011@gmail.com';
   if (!snap.exists()) {
