@@ -5,7 +5,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   server: { androidScheme: 'https' },
   plugins: {
-    CapacitorHttp: { enabled: true },
+    CapacitorHttp: { enabled: false },
     Preferences: { group: 'fed-ai' }
   }
 };

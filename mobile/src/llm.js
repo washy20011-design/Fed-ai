@@ -145,6 +145,7 @@ export async function* iterLLM(messages, model, effort, settings, opts = {}) {
           if (data === '[DONE]' || data === 'done') continue;
           let obj;
           try { obj = JSON.parse(data); } catch { continue; }
+          if (!opts.agentMode) { const thinking = extractReasoning(obj); if (thinking) yield { type: 'thinking', text: thinking }; }
           if (opts.agentMode) {
             const reasoning = extractReasoning(obj);
             if (reasoning) {

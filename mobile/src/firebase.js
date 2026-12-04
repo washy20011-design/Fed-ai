@@ -11,6 +11,8 @@ export const auth = getAuth(firebaseApp);
 let db;
 try {
   db = initializeFirestore(firebaseApp, {
+    experimentalForceLongPolling: true,
+    useFetchStreams: false,
     localCache: persistentLocalCache({ tabManager: persistentSingleTabManager() })
   });
 } catch (e) {
