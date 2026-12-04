@@ -24,3 +24,9 @@ venv/
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Mobile / Android
+node_modules/
+dist/
+*.jks
+*.keystore

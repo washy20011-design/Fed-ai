@@ -61,3 +61,7 @@ Firestore использует:
 python -m py_compile app.py firebase_db.py
 python -m unittest discover -s tests -v
 ```
+
+## Автономный Android-клиент
+
+Новый клиент находится в [`mobile/`](mobile/README.md). Он использует Capacitor, Firebase Client SDK и прямые запросы к LLM без Render. Автосборка APK — workflow `Android APK`. Перед входом необходимо включить Firebase Email/Password Auth и опубликовать проверенные правила Firestore. Полный список реализованных возможностей и ограничений переноса указан в документации клиента.

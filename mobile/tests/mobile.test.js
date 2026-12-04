@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseToolCall,stripToolMarkup,pruneToolHistory} from '../src/tools.js';
+import {DEFAULT_API_BASE_URL,DEFAULT_API_BACKUP_URL} from '../src/config.js';
+test('HTTPS gateway only',()=>{assert.match(DEFAULT_API_BASE_URL,/^https:/);assert.equal(DEFAULT_API_BACKUP_URL,'');});
+test('tool parser',()=>{assert.equal(parseToolCall('[[TOOL]]{"name":"read_file","args":{"path":"a.js"}}[[/TOOL]]').args.path,'a.js');});
+test('tool markup hidden',()=>{assert.equal(stripToolMarkup('Hello [[TOOL]]{"name":"x"}[[/TOOL]]'),'Hello');});
+test('last three full results',()=>{const r=Array.from({length:5},()=>({name:'read_file',args:{path:'x'},assistantMessage:{content:'full'},resultMessage:{content:'full'}}));pruneToolHistory(r);assert.ok(r[0].pruned);assert.equal(r[2].resultMessage.content,'full');});
+test('no backend routes in mobile source',()=>{const src=readFileSync(new URL('../src/app.js',import.meta.url),'utf8');assert.doesNotMatch(src,/fetch\(['"]\/api\//);});
+test('credentials excluded from cloud settings',()=>{assert.match(readFileSync(new URL('../src/store.js',import.meta.url),'utf8'),/githubToken, apiKey, \.\.\.remote/);});
