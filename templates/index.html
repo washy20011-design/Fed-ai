@@ -3612,7 +3612,7 @@ async function studioAgentSend(text) {
   try {
     await streamPost("/api/studio/agent", {
       message: text, model: state.model, effort: state.effort,
-      history: S().history.slice(-40), max_steps: 12
+      history: S().history.slice(-40), max_steps: 100
     }, ev => {
       if (ev.event === "start") {
         $("#agentStatusText").textContent = "Работаю · " + ev.model;

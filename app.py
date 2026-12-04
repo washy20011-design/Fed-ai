@@ -25,6 +25,8 @@ from flask import (Flask, Response, g, jsonify, make_response, request, send_fil
                    send_from_directory, stream_with_context)
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from firebase_db import FirebaseStore
+
 # ----------------------------------------------------------------------------
 # Опциональные драйверы PostgreSQL
 # ----------------------------------------------------------------------------
@@ -125,6 +127,9 @@ DEFAULT_SETTINGS: Dict[str, str] = {
     "max_output_tokens": "0",           # 0 = не отправлять искусственный потолок (OpenAI-совместимые)
     "auto_continue": "1",               # бесшовное продолжение длинного кода
     "auto_continue_max": "16",          # максимум склеек за один ответ
+    "llm_retry_max": "3",               # ретраев при 429/502/504 и сетевых сбоях
+    "llm_retry_base_delay": "0.75",     # экспоненциальная задержка ретраев
+    "agent_step_delay": "0.2",          # микропауза между тяжёлыми итерациями агента
     "file_mb": "10",                    # обычные пользователи
     "owner_file_mb": "500",             # владелец / Admin
     "studio_theme": "dark",
@@ -239,6 +244,9 @@ DRAW_INSTRUCTION = (
 # ----------------------------------------------------------------------------
 # Универсальный слой БД
 # ----------------------------------------------------------------------------
+_DB_WRITE_HOOK = None
+
+
 def _today() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
 
@@ -351,6 +359,11 @@ class DBEngine:
                         conn.commit()
                     except Exception:
                         pass
+                    if not fetch and _DB_WRITE_HOOK is not None:
+                        try:
+                            _DB_WRITE_HOOK()
+                        except Exception as hook_exc:
+                            print("[db] persistence hook error:", hook_exc)
                     lastrowid = None
                     if not fetch and not self.is_pg:
                         lastrowid = cur.lastrowid
@@ -541,6 +554,92 @@ def x(sql: str, params: Tuple = ()) -> Optional[int]:
 
 
 # ----------------------------------------------------------------------------
+# Постоянное хранилище: Firestore + локальный fallback
+# ----------------------------------------------------------------------------
+FIRESTORE_STORE = FirebaseStore(os.path.join(INSTANCE_DIR, "firebase_fallback.b64"))
+_DB_READY = False
+_persist_lock = threading.Lock()
+_persist_thread: Optional[threading.Thread] = None
+_persist_pending = False
+
+
+def _after_db_write() -> None:
+    if _DB_READY:
+        schedule_persist()
+
+
+_DB_WRITE_HOOK = _after_db_write
+
+
+def schedule_persist(delay: float = 2.0) -> None:
+    """Небольшой debounce: частые записи объединяются в один снимок Firestore."""
+    global _persist_thread, _persist_pending
+    with _persist_lock:
+        _persist_pending = True
+        if _persist_thread is not None and _persist_thread.is_alive():
+            return
+
+        def worker():
+            while True:
+                time.sleep(max(0.2, float(delay)))
+                with _persist_lock:
+                    if not _persist_pending:
+                        return
+                    _persist_pending = False
+                try:
+                    persist_state()
+                except Exception as exc:
+                    print("[firebase] background snapshot error:", exc)
+
+        _persist_thread = threading.Thread(target=worker, daemon=True)
+        _persist_thread.start()
+
+
+def persist_state() -> bool:
+    state: Dict[str, Any] = {}
+    for table in TABLES:
+        try:
+            state[table] = q(f"SELECT * FROM {table}")
+        except Exception as exc:
+            print(f"[firebase] snapshot table {table} error:", exc)
+            state[table] = []
+    return FIRESTORE_STORE.save_snapshot(state)
+
+
+def restore_state() -> bool:
+    """Восстанавливает SQLite/Postgres из Firestore, только если локальная БД пуста."""
+    try:
+        rows = q("SELECT COUNT(*) AS c FROM users")
+        if rows and int(rows[0].get("c") or 0) > 0:
+            return False
+    except Exception:
+        pass
+    state = FIRESTORE_STORE.load_snapshot()
+    if not state:
+        return False
+    restored = 0
+    for table in TABLES:
+        rows = state.get(table) or []
+        if not isinstance(rows, list):
+            continue
+        try:
+            x(f"DELETE FROM {table}")
+        except Exception as exc:
+            print(f"[firebase] restore clear {table} error:", exc)
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or not row:
+                continue
+            try:
+                ENGINE.insert(table, dict(row))
+                restored += 1
+            except Exception as exc:
+                print(f"[firebase] restore row {table} error:", exc)
+    print(f"[firebase] восстановлено строк: {restored}")
+    return restored > 0
+
+
+# ----------------------------------------------------------------------------
 # Настройки: БД -> env -> default
 # ----------------------------------------------------------------------------
 _settings_cache: Dict[str, Any] = {"ts": 0.0, "map": None}
@@ -578,8 +677,11 @@ def get_setting(key: str, default: str = "") -> str:
         env_val = os.environ.get(env_key, "").strip()
         if env_val:
             return env_val
-    if key == "api_key" and os.environ.get("API_KEY", "").strip():
-        return os.environ["API_KEY"].strip()
+    if key == "api_key":
+        for env_name in ("API_KEY", "OPENAI_API_KEY"):
+            env_val = os.environ.get(env_name, "").strip()
+            if env_val:
+                return env_val
     return DEFAULT_SETTINGS.get(key, default)
 
 
@@ -629,6 +731,17 @@ def init_db() -> None:
             x(stmt)
         except Exception as exc:
             print("[db] DDL error:", exc)
+    # мягкие миграции существующих таблиц — до восстановления снапшота
+    ensure_column("token_usage", "cached_tokens", "INTEGER DEFAULT 0")
+    ensure_column("token_usage", "file_tokens", "INTEGER DEFAULT 0")
+    ensure_column("chats", "mode", "TEXT DEFAULT 'chat'")
+    ensure_column("messages", "meta", "TEXT")
+
+    # На Render локальная БД пустая после рестарта — восстанавливаем её из Firestore.
+    try:
+        restore_state()
+    except Exception as exc:
+        print("[firebase] restore error:", exc)
     # seed admin
     try:
         rows = q("SELECT id FROM users WHERE lower(email)=?", (OWNER_EMAIL.lower(),))
@@ -649,12 +762,6 @@ def init_db() -> None:
             x("UPDATE users SET is_admin=1, plan='admin' WHERE lower(email)=?", (OWNER_EMAIL.lower(),))
     except Exception as exc:
         print("[db] seed admin error:", exc)
-    # мягкие миграции существующих таблиц
-    ensure_column("token_usage", "cached_tokens", "INTEGER DEFAULT 0")
-    ensure_column("token_usage", "file_tokens", "INTEGER DEFAULT 0")
-    ensure_column("chats", "mode", "TEXT DEFAULT 'chat'")
-    ensure_column("messages", "meta", "TEXT")
-
     # дефолтные настройки (не перетираем существующие)
     existing = get_settings_map()
     for k, v in DEFAULT_SETTINGS.items():
@@ -663,6 +770,10 @@ def init_db() -> None:
                 ENGINE.upsert_setting(k, v)
             except Exception:
                 pass
+
+    global _DB_READY
+    _DB_READY = True
+    schedule_persist(delay=1.0)
 
 
 # ----------------------------------------------------------------------------
@@ -961,37 +1072,66 @@ def gate_headers(style: str = "openai") -> Dict[str, str]:
 
 def _open_post(path: str, payload: Dict[str, Any], style: str = "openai",
                stream: bool = False, timeout: Tuple[int, int] = (20, 300)):
-    """Открывает поток к шлюзу с автопереключением на резервный url-base."""
+    """Открывает запрос к шлюзу с ретраями и переключением на резервный url-base."""
     bases = gate_bases()
     if not bases:
         raise UpstreamError("Не задан url-base шлюза. Укажите его в админ-панели.", 500)
     last = "нет доступных url-base"
     rate_limited = False
+    max_retries = max(1, min(5, setting_int("llm_retry_max", 3)))
+    base_delay = max(0.1, setting_float("llm_retry_base_delay", 0.75))
+
     for base in bases:
         url = f"{base}{path}"
-        try:
-            r = requests.post(url, json=payload, headers=gate_headers(style),
-                              timeout=timeout, stream=stream)
-        except requests.Timeout:
-            last = f"Таймаут шлюза ({base})"
-            continue
-        except Exception as exc:
-            last = f"Сбой соединения ({base}): {exc}"
-            continue
-        if r.status_code == 200:
-            return r, base
-        if r.status_code == 429:
-            rate_limited = True
-            last = "Лимит шлюза: до 10 запросов в минуту. Подождите немного и повторите."
-            continue
-        body = ""
-        try:
-            body = r.text[:400]
-        except Exception:
-            pass
-        last = f"Шлюз вернул {r.status_code}: {body}"
-        if r.status_code in (401, 403):
-            last = f"Ключ API отклонён шлюзом ({r.status_code}). Проверьте ключ в админ-панели."
+        for attempt in range(max_retries):
+            try:
+                r = requests.post(url, json=payload, headers=gate_headers(style),
+                                  timeout=timeout, stream=stream)
+            except requests.Timeout:
+                last = f"Таймаут шлюза ({base})"
+                if attempt + 1 < max_retries:
+                    time.sleep(min(10.0, base_delay * (2 ** attempt)))
+                    continue
+                break
+            except Exception as exc:
+                last = f"Сбой соединения ({base}): {exc}"
+                if attempt + 1 < max_retries:
+                    time.sleep(min(10.0, base_delay * (2 ** attempt)))
+                    continue
+                break
+
+            if r.status_code == 200:
+                return r, base
+
+            status = r.status_code
+            if status == 429:
+                rate_limited = True
+                last = "Лимит шлюза: до 10 запросов в минуту. Подождите немного и повторите."
+            else:
+                body = ""
+                try:
+                    body = r.text[:400]
+                except Exception:
+                    pass
+                last = f"Шлюз вернул {status}: {body}"
+                if status in (401, 403):
+                    last = f"Ключ API отклонён шлюзом ({status}). Проверьте ключ в админ-панели."
+
+            try:
+                r.close()
+            except Exception:
+                pass
+
+            if status in (429, 500, 502, 503, 504) and attempt + 1 < max_retries:
+                retry_after = 0.0
+                try:
+                    retry_after = float(r.headers.get("Retry-After") or 0)
+                except Exception:
+                    pass
+                time.sleep(min(15.0, max(retry_after, base_delay * (2 ** attempt))))
+                continue
+            break
+
     raise UpstreamError(last, 429 if rate_limited else 502)
 
 
@@ -1189,6 +1329,49 @@ def _extract_text(obj: Any) -> str:
     if obj.get("completion"):
         return str(obj["completion"])
     return ""
+
+
+def _extract_tool_calls(obj: Any) -> List[Dict[str, Any]]:
+    """Нормализует нативные tool_calls OpenAI/Anthropic из streaming JSON."""
+    if not isinstance(obj, dict):
+        return []
+    out: List[Dict[str, Any]] = []
+
+    def add(call: Any, default_index: int = 0):
+        if not isinstance(call, dict):
+            return
+        fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+        name = call.get("name") or fn.get("name") or ""
+        args = call.get("arguments")
+        if args is None:
+            args = fn.get("arguments")
+        if args is None:
+            args = call.get("input") or {}
+        out.append({
+            "index": int(call.get("index") or default_index),
+            "id": call.get("id"),
+            "name": str(name or ""),
+            "arguments": args,
+        })
+
+    choices = obj.get("choices") or []
+    if choices and isinstance(choices[0], dict):
+        ch = choices[0]
+        for container in (ch.get("delta"), ch.get("message")):
+            if isinstance(container, dict):
+                for i, call in enumerate(container.get("tool_calls") or []):
+                    add(call, i)
+    for i, call in enumerate(obj.get("tool_calls") or []):
+        add(call, i)
+    block = obj.get("content_block")
+    if isinstance(block, dict) and block.get("type") == "tool_use":
+        add(block)
+    content = obj.get("content")
+    if isinstance(content, list):
+        for i, block in enumerate(content):
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                add(block, i)
+    return out
 
 
 def _extract_usage(obj: Any) -> Optional[Dict[str, int]]:
@@ -2172,7 +2355,7 @@ def _open_stream(messages: List[Dict[str, Any]], model: str, effort: str,
 
 def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
              max_tokens: Optional[int] = None, allow_continue: bool = True):
-    """Стримит ответ. События: ('delta', text) | ('usage', dict) | ('info', dict) | ('error', str).
+    """Стримит ответ. События: ('delta', text) | ('native_tool', dict) | ('usage', dict) | ('info', dict) | ('error', str).
 
     Если модель обрывает вывод по лимиту (finish_reason == length/max_tokens), автоматически
     запрашивает продолжение и склеивает части, пока файл не будет дописан.
@@ -2185,6 +2368,7 @@ def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
     work = [dict(m) for m in messages]
     usage_total = {"prompt": 0, "completion": 0, "cached": 0}
     produced: List[str] = []
+    native_calls: Dict[int, Dict[str, Any]] = {}
     finish = None
     base = ""
     round_i = 0
@@ -2211,6 +2395,26 @@ def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
                     obj = json.loads(line)
                 except Exception:
                     continue
+                # Anthropic присылает имя инструмента в content_block_start,
+                # а JSON аргументов — частями в input_json_delta.
+                if isinstance(obj, dict) and obj.get("type") == "content_block_delta":
+                    delta_obj = obj.get("delta") or {}
+                    if isinstance(delta_obj, dict) and delta_obj.get("type") == "input_json_delta":
+                        idx = int(obj.get("index") or 0)
+                        current = native_calls.setdefault(idx, {"name": "", "arguments": ""})
+                        current["arguments"] += str(delta_obj.get("partial_json") or "")
+                for tc in _extract_tool_calls(obj):
+                    idx = int(tc.get("index") or 0)
+                    current = native_calls.setdefault(idx, {"name": "", "arguments": ""})
+                    if tc.get("name"):
+                        current["name"] = str(tc["name"])
+                    if tc.get("arguments") is not None:
+                        if obj.get("type") == "content_block_start" and tc.get("arguments") == {}:
+                            continue
+                        if isinstance(tc["arguments"], str):
+                            current["arguments"] += tc["arguments"]
+                        else:
+                            current["arguments"] = json.dumps(tc["arguments"], ensure_ascii=False)
                 u = _extract_usage(obj)
                 if u:
                     usage_total["prompt"] = max(usage_total["prompt"], int(u.get("prompt") or 0))
@@ -2249,6 +2453,22 @@ def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
         break
 
     text = "".join(produced)
+    for idx in sorted(native_calls):
+        call = native_calls[idx]
+        name = str(call.get("name") or "").strip()
+        if not name:
+            continue
+        raw_args = call.get("arguments") or "{}"
+        invalid = ""
+        try:
+            args = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+        except Exception:
+            args = {}
+            invalid = str(raw_args)
+        payload = {"name": name, "args": args if isinstance(args, dict) else {}}
+        if invalid:
+            payload["_invalid_arguments"] = invalid
+        yield ("native_tool", payload)
     if not usage_total["completion"]:
         usage_total["completion"] = estimate_tokens(text)
     yield ("usage", usage_total)
@@ -2583,7 +2803,8 @@ def api_admin_stats():
                      "pending_payments": int(pending[0]["c"] or 0),
                      "images": int(images[0]["c"] or 0)},
               db="postgres" if ENGINE.is_pg else "sqlite",
-              db_url_masked=mask_db_url(ENGINE.url))
+              db_url_masked=mask_db_url(ENGINE.url),
+              firebase=FIRESTORE_STORE.status)
 
 
 def mask_db_url(url: str) -> str:
@@ -2608,7 +2829,8 @@ def mask_key(key: str) -> str:
 def api_admin_settings_get():
     smap = get_settings_map()
     key = get_setting("api_key")
-    source = "db" if (smap.get("api_key") or "").strip() else ("env" if os.environ.get("API_KEY") else "none")
+    source = "db" if (smap.get("api_key") or "").strip() else (
+        "env" if (os.environ.get("API_KEY") or os.environ.get("OPENAI_API_KEY")) else "none")
     data = {k: get_setting(k) for k in DEFAULT_SETTINGS if k not in ("api_key", "github_token")}
     data["api_key_masked"] = mask_key(key)
     data["api_key_set"] = bool(key)
@@ -2621,6 +2843,9 @@ def api_admin_settings_get():
     data["database_url_masked"] = mask_db_url(ENGINE.url)
     data["db_mode"] = "postgres" if ENGINE.is_pg else "sqlite"
     data["env_present"] = {k: bool(os.environ.get(v)) for k, v in ENV_MAP.items()}
+    data["env_present"]["api_key"] = bool(os.environ.get("API_KEY") or os.environ.get("OPENAI_API_KEY"))
+    data["env_present"]["firebase_key_json"] = bool(os.environ.get("FIREBASE_KEY_JSON"))
+    data["firebase"] = FIRESTORE_STORE.status
     data["github_token"] = {"set": bool(gtok), "masked": mask_key(gtok),
                             "source": data["github_token_source"]}
     data["limits"] = {"file_mb": setting_int("file_mb", 10),
@@ -3853,6 +4078,13 @@ git_commit_push(message, paths?)         — атомарный коммит и 
 
 Категорически запрещено использовать DSML-разметку (<|DSML|...>, <｜DSML｜...>, теги invoke/parameter) или любые другие форматы вызовов инструментов. Вызов должен быть ровно одним JSON-объектом внутри [[TOOL]]...[[/TOOL]].
 
+Алгоритм автономной работы:
+1. Сначала мысленно разбей задачу на независимые подзадачи — от 4 до 100 шагов, сколько реально нужно для полного решения.
+2. Действуй строго по циклу: «План -> Выполнение одного шага -> Проверка результата -> Переход к следующему шагу».
+3. Не останавливайся на полпути и не спрашивай пользователя «Продолжить?». Выполняй все необходимые шаги автономно до полного завершения.
+4. Не показывай пользователю технические паузы, внутренние переходы между частями и служебные мета-комментарии. Выводи только чистый прогресс и финальный результат.
+5. Для чтения больших файлов запрашивай порции по 200–300 строк через read_file(path, start, limit), а не весь файл сразу.
+
 Правила:
 1. Не выдумывай содержимое файлов — сначала читай их через read_file.
 2. Пиши полный, рабочий код без заглушек и «...». Никаких сокращений и TODO.
@@ -3875,63 +4107,158 @@ def studio_tree_summary(user_id: int, limit: int = 250) -> str:
 
 
 DSML_OR_TOOL_LEAK_RE = re.compile(r"<\s*[｜|]\s*DSML\s*[｜|]|\[\[TOOL\]\]", re.IGNORECASE)
+TOOL_CALL_LIKE_RE = re.compile(
+    r"\[\[TOOL\]\]|<\s*[｜|]\s*DSML\s*[｜|]|"
+    r"[\"'](?:tool_calls|name)[\"']\s*:\s*[\"'][^\"']+[\"']\s*,\s*"
+    r"[\"'](?:args|arguments)[\"']\s*:",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _load_json_object(raw: Any) -> Optional[Dict[str, Any]]:
+    """JSON с небольшим auto-repair: fences, smart quotes, trailing commas, обрезанный хвост."""
+    if isinstance(raw, dict):
+        return raw
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    source = raw.strip()
+    candidates = [source]
+    fenced = re.sub(r"^```(?:json|xml)?\s*|\s*```$", "", source, flags=re.I).strip()
+    if fenced != source:
+        candidates.append(fenced)
+    first, last = source.find("{"), source.rfind("}")
+    if first >= 0:
+        candidates.append(source[first:last + 1] if last > first else source[first:] + "}")
+
+    expanded: List[str] = []
+    for candidate in candidates:
+        candidate = candidate.replace("“", '"').replace("”", '"').replace("«", '"').replace("»", '"')
+        candidate = re.sub(r",\s*([}\]])", r"\1", candidate)
+        if candidate.startswith("{") and not candidate.endswith("}"):
+            candidate += "}"
+        expanded.append(candidate)
+        expanded.append(candidate.replace("'", '"'))
+
+    for candidate in expanded:
+        try:
+            data = json.loads(candidate)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            continue
+    return None
+
+
+def _normalize_tool_data(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    native = _extract_tool_calls(data)
+    if native:
+        call = native[0]
+        raw_args = call.get("arguments")
+        args = raw_args if raw_args is not None else {}
+        invalid = ""
+        if isinstance(args, str):
+            repaired = _load_json_object(args)
+            if repaired is None:
+                invalid = args
+                args = {}
+            else:
+                args = repaired
+        result = {"name": str(call.get("name") or "").strip(),
+                  "args": args if isinstance(args, dict) else {}}
+        if invalid:
+            result["_invalid_arguments"] = invalid
+        return result
+    if not data.get("name"):
+        return None
+    raw_args = data.get("args") if data.get("args") is not None else data.get("arguments")
+    args = raw_args if raw_args is not None else {}
+    invalid = ""
+    if isinstance(args, str):
+        repaired = _load_json_object(args)
+        if repaired is None:
+            invalid = args
+            args = {}
+        else:
+            args = repaired
+    result = {"name": str(data["name"]).strip(),
+              "args": args if isinstance(args, dict) else {}}
+    if invalid:
+        result["_invalid_arguments"] = invalid
+    return result
 
 
 def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
-    """Парсит стандартный [[TOOL]]/JSON и устойчивые к пробелам DSML-вызовы."""
+    """Парсит TOOL/JSON/DSML, включая markdown, незакрытые теги и битый JSON."""
     if not text:
         return None
+    source = str(text).strip()
 
-    # 1. Стандартный формат Fed Code: [[TOOL]]{...}[[/TOOL]].
-    match = re.search(r"\[\[TOOL\]\]\s*(\{.*?\})\s*\[\[/TOOL\]\]", text, re.S)
+    # 1. Стандартный [[TOOL]] и JSON-блоки.
+    match = re.search(r"\[\[TOOL\]\]\s*(\{.*?\})\s*\[\[/TOOL\]\]", source, re.S)
     if not match:
-        match = re.search(r"\[\[TOOL\]\]\s*(\{.*?\})\s*$", text, re.S)
-    if not match:
-        match = re.search(
-            r"```(?:json)?\s*(\{\s*\"name\"\s*:\s*\".*?\"\s*,\s*\"args\".*?\})\s*```",
-            text, re.S)
+        match = re.search(r"\[\[TOOL\]\]\s*(\{.*?)\s*$", source, re.S)
     if match:
-        raw = match.group(1)
-        try:
-            data = json.loads(raw)
-        except Exception:
-            try:
-                data = json.loads(raw.replace("'", '"'))
-            except Exception:
-                return None
-        if not isinstance(data, dict) or not data.get("name"):
-            return None
-        args = data.get("args") or data.get("arguments") or {}
-        if isinstance(args, str):
-            try:
-                args = json.loads(args)
-            except Exception:
-                args = {}
-        return {"name": str(data["name"]).strip(),
-                "args": args if isinstance(args, dict) else {}}
+        data = _load_json_object(match.group(1))
+        if data:
+            normalized = _normalize_tool_data(data)
+            if normalized and normalized["name"]:
+                return normalized
 
-    # 2. DSML от прокси-шлюзов. Допускаем пробелы вокруг | / ｜ и битый синтаксис параметров.
+    for fm in re.finditer(r"```(?:json|xml)?\s*([\s\S]*?)```", source, re.I):
+        data = _load_json_object(fm.group(1))
+        if data:
+            normalized = _normalize_tool_data(data)
+            if normalized and normalized["name"]:
+                return normalized
+
+    decoder = json.JSONDecoder()
+    pos = 0
+    while True:
+        start = source.find("{", pos)
+        if start < 0:
+            break
+        try:
+            data, end = decoder.raw_decode(source[start:])
+            pos = start + max(1, end)
+        except Exception:
+            pos = start + 1
+            continue
+        if isinstance(data, dict):
+            normalized = _normalize_tool_data(data)
+            if normalized and normalized["name"]:
+                return normalized
+
+    # 2. DSML: сначала строгий вариант, затем восстановление без закрывающего invoke.
     dsml = re.search(
         r"<\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)"
         r"</\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s*>",
-        text, re.S | re.I)
+        source, re.S | re.I)
+    if not dsml:
+        dsml = re.search(
+            r"<\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s+name=[\"']([^\"']+)[\"'][^>]*>([\s\S]*)$",
+            source, re.S | re.I)
     if not dsml:
         return None
 
     name = dsml.group(1).strip()
     body = dsml.group(2) or ""
     t_args: Dict[str, Any] = {}
-    for pm in re.finditer(
-            r"<\s*[｜|]\s*DSML\s*[｜|]\s*parameter\s+name=[\"']([^\"']+)[\"']"
-            r"(?:[^>]*>|:\s*)([\s\S]*?)</\s*[｜|]\s*DSML\s*[｜|]\s*parameter\s*>",
-            body, re.S | re.I):
+    repair_param = re.compile(
+        r"<\s*[｜|]\s*DSML\s*[｜|]\s*parameter\s+name=[\"']([^\"']+)[\"']"
+        r"(?:\s*:\s*|[^>]*>)([\s\S]*?)(?=<\s*[｜|]\s*DSML\s*[｜|]\s*parameter|"
+        r"</\s*[｜|]\s*DSML\s*[｜|]\s*(?:parameter|invoke)\s*>|$)",
+        re.S | re.I)
+    params = list(repair_param.finditer(body))
+    for pm in params:
         p_key = pm.group(1).strip()
         p_raw = pm.group(2).strip()
+        p_val: Any = p_raw
         try:
             p_val = json.loads(p_raw)
         except Exception:
-            # Некоторые шлюзы отдают строку без JSON-кавычек — сохраняем как текст.
-            p_val = p_raw
+            repaired = _load_json_object(p_raw)
+            if repaired is not None:
+                p_val = repaired
         if p_key == "args" and isinstance(p_val, dict):
             t_args.update(p_val)
         else:
@@ -3939,7 +4266,6 @@ def parse_tool_call(text: str) -> Optional[Dict[str, Any]]:
 
     if name == "search_code" and "query" not in t_args and "string" in t_args:
         t_args["query"] = t_args["string"]
-
     return {"name": name, "args": t_args}
 
 
@@ -3965,7 +4291,7 @@ def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[s
             if not os.path.exists(path):
                 return {"ok": False, "result": f"Файл {rel} не найден. Вызови list_files, чтобы увидеть доступные файлы."}
             start = max(1, int(args.get("start") or 1))
-            limit = min(4000, int(args.get("limit") or 400))
+            limit = max(1, min(300, int(args.get("limit") or 250)))
             lines = []
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 for i, line in enumerate(fh, 1):
@@ -4121,7 +4447,7 @@ def api_studio_agent():
     history = body.get("history") or []
     if not isinstance(history, list):
         history = []
-    max_steps = max(1, min(24, int(body.get("max_steps") or 12)))
+    max_steps = max(1, min(100, int(body.get("max_steps") or 100)))
     meta = studio_meta(user["id"])
     system = TOOL_SYSTEM.format(
         repo=meta.get("repo") or "не выбран (локальная рабочая область)",
@@ -4142,12 +4468,16 @@ def api_studio_agent():
         started = time.time()
         final_text = ""
         had_error = False
+        repair_attempts = 0
 
         try:
             for step in range(max_steps):
+                if step > 0:
+                    time.sleep(max(0.0, setting_float("agent_step_delay", 0.2)))
                 parts: List[str] = []
                 info: Dict[str, Any] = {}
                 step_error = ""
+                native_tool: Optional[Dict[str, Any]] = None
                 stream = _stream_with_heartbeat(iter_llm(convo, model, effort))
                 for ev, payload in stream:
                     if ev == "ping":
@@ -4160,6 +4490,8 @@ def api_studio_agent():
                             usage_total[k] += int(payload.get(k) or 0)
                     elif ev == "info":
                         info = payload
+                    elif ev == "native_tool":
+                        native_tool = payload
                     elif ev == "error":
                         step_error = str(payload)
                         had_error = True
@@ -4174,7 +4506,7 @@ def api_studio_agent():
 
                 text = "".join(parts)
                 final_text = text
-                if not text.strip():
+                if not text.strip() and not native_tool:
                     had_error = True
                     yield sse("error", {
                         "title": f"Пустой ответ модели (шаг {step + 1})",
@@ -4182,16 +4514,36 @@ def api_studio_agent():
                     })
                     break
 
-                tool = parse_tool_call(text)
+                tool = native_tool or parse_tool_call(text)
+                if tool and tool.get("_invalid_arguments"):
+                    if not text:
+                        text = json.dumps({
+                            "name": tool.get("name") or "",
+                            "arguments": tool.get("_invalid_arguments") or "",
+                        }, ensure_ascii=False)
+                    tool = None
                 if not tool:
-                    if DSML_OR_TOOL_LEAK_RE.search(text):
+                    looks_like_tool = bool(DSML_OR_TOOL_LEAK_RE.search(text) or TOOL_CALL_LIKE_RE.search(text))
+                    if looks_like_tool and repair_attempts < 3:
+                        repair_attempts += 1
+                        convo.append({"role": "assistant", "content": text})
+                        convo.append({
+                            "role": "system",
+                            "content": "Скрытая инструкция исправления: предыдущий вызов инструмента был повреждён. "
+                                       "Переформулируй ТОЛЬКО этот вызов строго в формате "
+                                       "[[TOOL]]{\"name\": \"tool_name\", \"args\": {\"key\": \"value\"}}[[/TOOL]]. "
+                                       "Не добавляй пояснений и не используй DSML.",
+                        })
+                        continue
+                    if looks_like_tool:
                         had_error = True
                         yield sse("error", {
                             "title": "Сломанный вызов инструмента (DSML / TOOL)",
-                            "message": "Модель вернула повреждённый тег вызова инструмента, который не удалось разобрать. Повторите запрос или снизьте уровень усилий.",
+                            "message": "Модель вернула повреждённый вызов инструмента, который не удалось разобрать после 3 попыток авто-восстановления.",
                         })
                     break
 
+                repair_attempts = 0
                 name = tool["name"]
                 args = tool.get("args") or {}
                 yield sse("tool", {"name": name, "args": args, "status": "running", "step": step})
@@ -4214,7 +4566,7 @@ def api_studio_agent():
                         "message": str(result.get("result") or "Неизвестная ошибка")[:600],
                     })
 
-                convo.append({"role": "assistant", "content": text})
+                convo.append({"role": "assistant", "content": text or json.dumps(tool, ensure_ascii=False)})
                 convo.append({"role": "user", "content":
                               f"Результат инструмента {name}:\n{str(result.get('result') or '')[:30000]}\n\n"
                               f"Продолжай. Если задача решена — ответь обычным текстом без [[TOOL]]."})

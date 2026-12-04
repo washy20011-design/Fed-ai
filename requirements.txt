@@ -6,6 +6,9 @@ Werkzeug>=3.0,<4
 gunicorn>=21.2
 requests>=2.31
 
+# Постоянное хранилище на Render
+firebase-admin>=6.5,<8
+
 # PostgreSQL (чистый Python, без сборки) — включается при заданном DATABASE_URL
 pg8000>=1.30
 

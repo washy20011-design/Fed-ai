@@ -1,0 +1,26 @@
+# Secrets / local configuration
+.env
+.env.*
+firebase_key.json
+*.pem
+*.key
+
+# Runtime data
+instance/
+*.db
+*.db-wal
+*.db-shm
+firebase_fallback.b64
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
