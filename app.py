@@ -580,6 +580,7 @@ def schedule_persist(delay: float = 2.0) -> None:
             return
 
         def worker():
+            global _persist_pending
             while True:
                 time.sleep(max(0.2, float(delay)))
                 with _persist_lock:
@@ -1328,6 +1329,59 @@ def _extract_text(obj: Any) -> str:
             return "".join(str(b.get("text") or "") for b in blocks if isinstance(b, dict))
     if obj.get("completion"):
         return str(obj["completion"])
+    return ""
+
+
+def _extract_reasoning(obj: Any) -> str:
+    """Достаёт скрытые reasoning/thinking-дельты, не показывая их в UI."""
+    if not isinstance(obj, dict):
+        return ""
+    choices = obj.get("choices") or []
+    if choices and isinstance(choices[0], dict):
+        delta = choices[0].get("delta") or {}
+        if isinstance(delta, dict):
+            for key in ("reasoning_content", "reasoning", "thinking"):
+                value = delta.get(key)
+                if value:
+                    return str(value)
+    delta = obj.get("delta")
+    if isinstance(delta, dict):
+        for key in ("thinking", "reasoning_content", "reasoning"):
+            value = delta.get(key)
+            if value:
+                return str(value)
+    for key in ("thinking", "reasoning_content", "reasoning"):
+        value = obj.get(key)
+        if value:
+            return str(value)
+    return ""
+
+
+def _repetition_reason(text: str) -> str:
+    """Возвращает причину остановки при зацикливании reasoning."""
+    if len(text) > AGENT_REASONING_CHAR_LIMIT:
+        return "reasoning_too_long"
+    if re.search(r"([^\s])\1{9,}", text, re.S):
+        return "repeated_characters"
+    words = re.findall(r"[^\W_]+", text.lower(), flags=re.UNICODE)
+    if len(words) >= 6:
+        run = 1
+        for i in range(1, len(words)):
+            if words[i] == words[i - 1]:
+                run += 1
+                if run >= 6:
+                    return "repeated_token"
+            else:
+                run = 1
+    for size in (5, 4, 3):
+        if len(words) < size * 3:
+            continue
+        seen: Dict[Tuple[str, ...], int] = {}
+        for i in range(len(words) - size + 1):
+            phrase = tuple(words[i:i + size])
+            seen[phrase] = seen.get(phrase, 0) + 1
+            if seen[phrase] >= 3:
+                return "repeated_phrase"
     return ""
 
 
@@ -2354,8 +2408,9 @@ def _open_stream(messages: List[Dict[str, Any]], model: str, effort: str,
 
 
 def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
-             max_tokens: Optional[int] = None, allow_continue: bool = True):
-    """Стримит ответ. События: ('delta', text) | ('native_tool', dict) | ('usage', dict) | ('info', dict) | ('error', str).
+             max_tokens: Optional[int] = None, allow_continue: bool = True,
+             agent_mode: bool = False):
+    """Стримит ответ. События: ('delta', text) | ('native_tool', dict) | ('usage', dict) | ('info', dict) | ('error', str) | ('loop_detected', dict).
 
     Если модель обрывает вывод по лимиту (finish_reason == length/max_tokens), автоматически
     запрашивает продолжение и склеивает части, пока файл не будет дописан.
@@ -2369,6 +2424,7 @@ def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
     usage_total = {"prompt": 0, "completion": 0, "cached": 0}
     produced: List[str] = []
     native_calls: Dict[int, Dict[str, Any]] = {}
+    reasoning_parts: List[str] = []
     finish = None
     base = ""
     round_i = 0
@@ -2395,6 +2451,17 @@ def iter_llm(messages: List[Dict[str, Any]], model: str, effort: str,
                     obj = json.loads(line)
                 except Exception:
                     continue
+                if agent_mode:
+                    reasoning = _extract_reasoning(obj)
+                    if reasoning:
+                        reasoning_parts.append(reasoning)
+                        loop_reason = _repetition_reason("".join(reasoning_parts))
+                        if loop_reason:
+                            yield ("loop_detected", {
+                                "reason": loop_reason,
+                                "usage": dict(usage_total),
+                            })
+                            return
                 # Anthropic присылает имя инструмента в content_block_start,
                 # а JSON аргументов — частями в input_json_delta.
                 if isinstance(obj, dict) and obj.get("type") == "content_block_delta":
@@ -4078,15 +4145,23 @@ git_commit_push(message, paths?)         — атомарный коммит и 
 
 Категорически запрещено использовать DSML-разметку (<|DSML|...>, <｜DSML｜...>, теги invoke/parameter) или любые другие форматы вызовов инструментов. Вызов должен быть ровно одним JSON-объектом внутри [[TOOL]]...[[/TOOL]].
 
+Жёсткий режим экономии токенов:
+1. Перед вызовом инструмента допускается максимум одна короткая фраза до 7 слов. Лучше вообще не писать текст перед вызовом.
+2. Не рассуждай вслух и не описывай каждый технический переход. Блок рассуждений — максимум 1200 символов и только для действительно сложного шага.
+3. Сначала используй search_code, чтобы найти точные номера строк. Только потом читай нужный участок через read_file(path, start, limit).
+4. Никогда не читай app.py или другой большой файл подряд целиком. Один read_file — не более 180 строк.
+5. Не повторяй одно и то же слово, токен или фразу. Если замечаешь цикл, прерви его и переформулируй шаг короче.
+6. Используй минимально необходимое число инструментов и шагов. Не делай повторных чтений без новой причины.
+
 Алгоритм автономной работы:
-1. Сначала мысленно разбей задачу на независимые подзадачи — от 4 до 100 шагов, сколько реально нужно для полного решения.
+1. Сначала мысленно разбей задачу на независимые подзадачи — ровно столько шагов, сколько необходимо для полного решения.
 2. Действуй строго по циклу: «План -> Выполнение одного шага -> Проверка результата -> Переход к следующему шагу».
 3. Не останавливайся на полпути и не спрашивай пользователя «Продолжить?». Выполняй все необходимые шаги автономно до полного завершения.
 4. Не показывай пользователю технические паузы, внутренние переходы между частями и служебные мета-комментарии. Выводи только чистый прогресс и финальный результат.
-5. Для чтения больших файлов запрашивай порции по 200–300 строк через read_file(path, start, limit), а не весь файл сразу.
+5. Для простых read_file/search_code/list_files используй короткие рассуждения. Подробный анализ оставляй для финального ответа и сложной генерации кода.
 
 Правила:
-1. Не выдумывай содержимое файлов — сначала читай их через read_file.
+1. Не выдумывай содержимое файлов — сначала найди нужные места через search_code, затем прочитай только нужный участок.
 2. Пиши полный, рабочий код без заглушек и «...». Никаких сокращений и TODO.
 3. Для больших файлов используй write_file целиком; для мелких правок — patch_file.
 4. После результата инструмента продолжай работу, пока задача не решена.
@@ -4094,6 +4169,60 @@ git_commit_push(message, paths?)         — атомарный коммит и 
 6. Никогда не вставляй реальные токены и пароли в файлы. Используй переменные окружения.
 7. Когда всё готово — ответь обычным текстом без тегов [[TOOL]].
 """
+
+COMPLEX_AGENT_TOOLS = {"write_file", "patch_file"}
+AGENT_TOOL_HISTORY_KEEP_FULL = 3
+AGENT_REASONING_CHAR_LIMIT = 1200
+AGENT_LOOP_REPAIR_MAX = 2
+
+
+def strip_tool_markup(text: str) -> str:
+    """Удаляет сырые tool-теги из текста, который увидит пользователь."""
+    if not text:
+        return ""
+    cleaned = re.sub(r"\[\[TOOL\]\][\s\S]*?\[\[/TOOL\]\]", "", str(text), flags=re.I)
+    cleaned = re.sub(r"\[\[TOOL\]\][\s\S]*$", "", cleaned, flags=re.I)
+    cleaned = re.sub(
+        r"<\s*[｜|]\s*DSML\s*[｜|][\s\S]*?(?:</\s*[｜|]\s*DSML\s*[｜|]\s*invoke\s*>|$)",
+        "", cleaned, flags=re.I | re.S,
+    )
+    return cleaned.strip()
+
+
+def _tool_result_placeholder(name: str, args: Dict[str, Any], result: str = "") -> str:
+    if name == "read_file":
+        path = str(args.get("path") or "")
+        match = re.search(r"строки\s+(\d+)[–-](\d+)", str(result))
+        if match:
+            lines = f"{match.group(1)}-{match.group(2)}"
+        else:
+            start = max(1, int(args.get("start") or 1))
+            limit = max(1, min(180, int(args.get("limit") or 160)))
+            lines = f"{start}-{start + limit - 1}"
+        return f"[Результат read_file({path}, lines {lines}) сжат для экономии токенов]"
+    if name == "search_code":
+        query = str(args.get("query") or args.get("string") or "").strip()
+        return f"[Результат search_code({query}) сжат для экономии токенов]"
+    return f"[Результат {name} сжат для экономии токенов]"
+
+
+def prune_tool_history(records: List[Dict[str, Any]], keep_full: int = AGENT_TOOL_HISTORY_KEEP_FULL) -> None:
+    """Оставляет полными только последние tool-вызовы, старые заменяет заглушками."""
+    if len(records) <= keep_full:
+        return
+    for record in records[:-keep_full]:
+        if record.get("pruned"):
+            continue
+        name = str(record.get("name") or "tool")
+        args = record.get("args") or {}
+        result = str(record.get("result") or "")
+        assistant_msg = record.get("assistant_message")
+        result_msg = record.get("result_message")
+        if isinstance(assistant_msg, dict):
+            assistant_msg["content"] = f"[Вызов {name} сжат для экономии токенов]"
+        if isinstance(result_msg, dict):
+            result_msg["content"] = _tool_result_placeholder(name, args, result)
+        record["pruned"] = True
 
 
 def studio_tree_summary(user_id: int, limit: int = 250) -> str:
@@ -4291,7 +4420,7 @@ def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[s
             if not os.path.exists(path):
                 return {"ok": False, "result": f"Файл {rel} не найден. Вызови list_files, чтобы увидеть доступные файлы."}
             start = max(1, int(args.get("start") or 1))
-            limit = max(1, min(300, int(args.get("limit") or 250)))
+            limit = max(1, min(180, int(args.get("limit") or 160)))
             lines = []
             with open(path, "r", encoding="utf-8", errors="replace") as fh:
                 for i, line in enumerate(fh, 1):
@@ -4313,7 +4442,7 @@ def studio_tool(user: Dict[str, Any], name: str, args: Dict[str, Any]) -> Dict[s
             query = str(args.get("query") or "").strip()
             if not query:
                 return {"ok": False, "result": "Пустой запрос"}
-            max_results = min(80, int(args.get("max_results") or 30))
+            max_results = max(1, min(20, int(args.get("max_results") or 20)))
             hits: List[str] = []
             root = os.path.join(studio_root(uid), "work")
             for dirpath, dirnames, filenames in os.walk(root):
@@ -4456,9 +4585,9 @@ def api_studio_agent():
         tree=studio_tree_summary(user["id"]),
     )
     convo: List[Dict[str, Any]] = [{"role": "system", "content": system}]
-    for m in history[-40:]:
+    for m in history[-12:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and m.get("content"):
-            convo.append({"role": m["role"], "content": str(m["content"])[:60000]})
+            convo.append({"role": m["role"], "content": str(m["content"])[:12000]})
     convo.append({"role": "user", "content": message})
 
     def generate():
@@ -4469,83 +4598,152 @@ def api_studio_agent():
         final_text = ""
         had_error = False
         repair_attempts = 0
+        tool_records: List[Dict[str, Any]] = []
 
         try:
             for step in range(max_steps):
                 if step > 0:
                     time.sleep(max(0.0, setting_float("agent_step_delay", 0.2)))
-                parts: List[str] = []
-                info: Dict[str, Any] = {}
-                step_error = ""
-                native_tool: Optional[Dict[str, Any]] = None
-                stream = _stream_with_heartbeat(iter_llm(convo, model, effort))
-                for ev, payload in stream:
-                    if ev == "ping":
-                        yield ": ping\n\n"
-                    elif ev == "delta":
-                        parts.append(payload)
-                        yield sse("delta", {"text": payload, "step": step})
-                    elif ev == "usage":
-                        for k in ("prompt", "completion", "cached"):
-                            usage_total[k] += int(payload.get(k) or 0)
-                    elif ev == "info":
-                        info = payload
-                    elif ev == "native_tool":
-                        native_tool = payload
-                    elif ev == "error":
-                        step_error = str(payload)
-                        had_error = True
-                        yield sse("error", {
-                            "title": f"Ошибка модели на шаге {step + 1}",
-                            "message": step_error,
-                        })
+                step_effort = "low" if effort in ("high", "extra", "max") else effort
+                escalated = False
+                loop_repairs = 0
+                step_failed = False
+                transient_messages: List[Dict[str, Any]] = []
+
+                while True:
+                    parts: List[str] = []
+                    step_error = ""
+                    native_tool: Optional[Dict[str, Any]] = None
+                    loop_event: Optional[Dict[str, Any]] = None
+                    stream = _stream_with_heartbeat(
+                        iter_llm(convo, model, step_effort, agent_mode=True)
+                    )
+                    for ev, payload in stream:
+                        if ev == "ping":
+                            yield ": ping\n\n"
+                        elif ev == "delta":
+                            # Не отправляем сырой текст в UI: сначала нужно вырезать tool-теги.
+                            parts.append(payload)
+                        elif ev == "usage":
+                            for k in ("prompt", "completion", "cached"):
+                                usage_total[k] += int(payload.get(k) or 0)
+                        elif ev == "native_tool":
+                            native_tool = payload
+                        elif ev == "loop_detected":
+                            loop_event = payload if isinstance(payload, dict) else {}
+                            loop_usage = loop_event.get("usage") or {}
+                            for k in ("prompt", "completion", "cached"):
+                                usage_total[k] += int(loop_usage.get(k) or 0)
+                            break
+                        elif ev == "error":
+                            step_error = str(payload)
+                            had_error = True
+                            yield sse("error", {
+                                "title": f"Ошибка модели на шаге {step + 1}",
+                                "message": step_error,
+                            })
+                            break
+
+                    if step_error:
+                        step_failed = True
                         break
 
-                if step_error:
-                    break
-
-                text = "".join(parts)
-                final_text = text
-                if not text.strip() and not native_tool:
-                    had_error = True
-                    yield sse("error", {
-                        "title": f"Пустой ответ модели (шаг {step + 1})",
-                        "message": "Шлюз закрыл поток без текста. Возможные причины: переполнение контекста, лимит токенов или таймаут провайдера.",
-                    })
-                    break
-
-                tool = native_tool or parse_tool_call(text)
-                if tool and tool.get("_invalid_arguments"):
-                    if not text:
-                        text = json.dumps({
-                            "name": tool.get("name") or "",
-                            "arguments": tool.get("_invalid_arguments") or "",
-                        }, ensure_ascii=False)
-                    tool = None
-                if not tool:
-                    looks_like_tool = bool(DSML_OR_TOOL_LEAK_RE.search(text) or TOOL_CALL_LIKE_RE.search(text))
-                    if looks_like_tool and repair_attempts < 3:
-                        repair_attempts += 1
-                        convo.append({"role": "assistant", "content": text})
-                        convo.append({
-                            "role": "system",
-                            "content": "Скрытая инструкция исправления: предыдущий вызов инструмента был повреждён. "
-                                       "Переформулируй ТОЛЬКО этот вызов строго в формате "
-                                       "[[TOOL]]{\"name\": \"tool_name\", \"args\": {\"key\": \"value\"}}[[/TOOL]]. "
-                                       "Не добавляй пояснений и не используй DSML.",
-                        })
-                        continue
-                    if looks_like_tool:
+                    if loop_event is not None:
+                        if loop_repairs < AGENT_LOOP_REPAIR_MAX:
+                            loop_repairs += 1
+                            hidden_msg = {
+                                "role": "system",
+                                "content": "Скрытая инструкция: обнаружено зацикливание или слишком длинный блок рассуждений. "
+                                           "Прерви цикл, сформулируй следующий шаг короче и продолжи без повторений.",
+                            }
+                            convo.append(hidden_msg)
+                            transient_messages.append(hidden_msg)
+                            step_effort = "low"
+                            continue
                         had_error = True
                         yield sse("error", {
-                            "title": "Сломанный вызов инструмента (DSML / TOOL)",
-                            "message": "Модель вернула повреждённый вызов инструмента, который не удалось разобрать после 3 попыток авто-восстановления.",
+                            "title": "Обнаружено зацикливание рассуждений",
+                            "message": "Модель повторяла одинаковые токены или превысила лимит рассуждений после скрытых попыток исправления.",
                         })
+                        step_failed = True
+                        break
+
+                    text = "".join(parts)
+                    if not text.strip() and not native_tool:
+                        had_error = True
+                        yield sse("error", {
+                            "title": f"Пустой ответ модели (шаг {step + 1})",
+                            "message": "Шлюз закрыл поток без текста. Возможные причины: переполнение контекста, лимит токенов или таймаут провайдера.",
+                        })
+                        step_failed = True
+                        break
+
+                    tool = native_tool or parse_tool_call(text)
+                    if tool and tool.get("_invalid_arguments"):
+                        if not text:
+                            text = json.dumps({
+                                "name": tool.get("name") or "",
+                                "arguments": tool.get("_invalid_arguments") or "",
+                            }, ensure_ascii=False)
+                        tool = None
+                    if not tool:
+                        looks_like_tool = bool(
+                            DSML_OR_TOOL_LEAK_RE.search(text) or TOOL_CALL_LIKE_RE.search(text)
+                        )
+                        if looks_like_tool and repair_attempts < 3:
+                            repair_attempts += 1
+                            broken_msg = {"role": "assistant", "content": text}
+                            hidden_msg = {
+                                "role": "system",
+                                "content": "Скрытая инструкция исправления: предыдущий вызов инструмента был повреждён. "
+                                           "Переформулируй ТОЛЬКО этот вызов строго в формате "
+                                           "[[TOOL]]{\"name\": \"tool_name\", \"args\": {\"key\": \"value\"}}[[/TOOL]]. "
+                                           "Не добавляй пояснений и не используй DSML.",
+                            }
+                            convo.append(broken_msg)
+                            convo.append(hidden_msg)
+                            transient_messages.extend([broken_msg, hidden_msg])
+                            step_effort = "low"
+                            continue
+                        if looks_like_tool:
+                            had_error = True
+                            yield sse("error", {
+                                "title": "Сломанный вызов инструмента (DSML / TOOL)",
+                                "message": "Модель вернула повреждённый вызов инструмента, который не удалось разобрать после 3 попыток авто-восстановления.",
+                            })
+                            step_failed = True
+                            break
+
+                    # Дорогой reasoning используется только для финального анализа
+                    # и сложной генерации/правки кода. Простые инструменты идут на low.
+                    if (effort in ("high", "extra", "max") and not escalated
+                            and (not tool or tool.get("name") in COMPLEX_AGENT_TOOLS)):
+                        escalated = True
+                        step_effort = effort
+                        continue
+                    break
+
+                if step_failed:
+                    break
+
+                for transient_msg in transient_messages:
+                    try:
+                        convo.remove(transient_msg)
+                    except ValueError:
+                        pass
+
+                if not tool:
+                    final_text = strip_tool_markup(text)
+                    if final_text:
+                        yield sse("delta", {"text": final_text, "step": step})
                     break
 
                 repair_attempts = 0
                 name = tool["name"]
                 args = tool.get("args") or {}
+                visible_text = strip_tool_markup(text)
+                if visible_text:
+                    yield sse("delta", {"text": visible_text, "step": step})
                 yield sse("tool", {"name": name, "args": args, "status": "running", "step": step})
                 t0 = time.time()
                 try:
@@ -4566,17 +4764,24 @@ def api_studio_agent():
                         "message": str(result.get("result") or "Неизвестная ошибка")[:600],
                     })
 
-                convo.append({"role": "assistant", "content": text or json.dumps(tool, ensure_ascii=False)})
-                convo.append({"role": "user", "content":
-                              f"Результат инструмента {name}:\n{str(result.get('result') or '')[:30000]}\n\n"
-                              f"Продолжай. Если задача решена — ответь обычным текстом без [[TOOL]]."})
-
-                if len(convo) > 10:
-                    for old_msg in convo[2:-6]:
-                        if old_msg.get("role") == "user":
-                            old_content = str(old_msg.get("content") or "")
-                            if len(old_content) > 6000:
-                                old_msg["content"] = old_content[:4000] + "\n… [старый вывод инструмента сокращён для экономии контекста]"
+                result_text = str(result.get("result") or "")[:30000]
+                assistant_msg = {"role": "assistant", "content": text or json.dumps(tool, ensure_ascii=False)}
+                result_msg = {
+                    "role": "user",
+                    "content": f"Результат инструмента {name}:\n{result_text}\n\n"
+                               f"Продолжай. Если задача решена — ответь обычным текстом без [[TOOL]].",
+                }
+                convo.append(assistant_msg)
+                convo.append(result_msg)
+                tool_records.append({
+                    "name": name,
+                    "args": dict(args),
+                    "result": result_text,
+                    "assistant_message": assistant_msg,
+                    "result_message": result_msg,
+                    "pruned": False,
+                })
+                prune_tool_history(tool_records)
             else:
                 had_error = True
                 yield sse("error", {
