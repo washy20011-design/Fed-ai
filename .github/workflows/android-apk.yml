@@ -29,7 +29,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: 'true'
+          log-accepted-android-sdk-licenses: 'false'
+          # Override the action default: the legacy "tools" package no longer exists.
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Accept Android SDK licenses
+        shell: bash
+        run: |
+          # yes may exit with SIGPIPE when sdkmanager closes stdin. Check the
+          # sdkmanager exit status instead, without hiding SDK/license failures.
+          set +e
+          yes | sdkmanager --licenses > /dev/null
+          sdk_status=${PIPESTATUS[1]}
+          set -e
+          exit "$sdk_status"
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run build
