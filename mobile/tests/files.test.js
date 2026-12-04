@@ -1,0 +1,10 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {fileLimit,MB,ignored,safePath,imageSize,rankPath} from '../src/file-policy.js';
+import {readFileSync} from 'node:fs';
+test('upload roles use protected role, never email or plan',()=>{assert.equal(fileLimit({role:'admin'}),1024*MB);assert.equal(fileLimit({plan:'admin',isAdmin:true}),25*MB);assert.equal(fileLimit(null),25*MB);});
+test('excluded paths and traversal',()=>{for(const path of ['a/node_modules/x.js','.git/config','build/a.js','a/.env','a/key.pem'])assert.equal(ignored(path),true);assert.throws(()=>safePath('../secret'));assert.throws(()=>safePath('a/../../secret'));assert.throws(()=>safePath('/etc/x'));assert.equal(safePath('src\\app.js'),'src/app.js');});
+test('image sizing preserves ratio and never upscales',()=>{assert.deepEqual(imageSize(4000,2000),{width:1600,height:800});assert.deepEqual(imageSize(200,100),{width:200,height:100});});
+test('relevant path ranking',()=>{assert.ok(rankPath('src/auth/login.ts','fix login auth')>rankPath('src/ui.css','fix login auth'));});
+test('attachments use indexedDB IDs, not embedded image blobs',()=>{const src=readFileSync(new URL('../src/offline-store.js',import.meta.url),'utf8');assert.match(src,/map\(\(\{data_url,text,\.\.\.meta\}\)=>meta\)/);const file=readFileSync(new URL('../src/files.js',import.meta.url),'utf8');assert.match(file,/new Worker/);assert.match(file,/canvas.toBlob/);assert.match(file,/'image\/jpeg',0.82/);});
+test('admin privilege fields cannot be changed by self update rules',()=>{const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');assert.match(rules,/get\('role', 'user'\) == 'admin'/);assert.match(rules,/affectedKeys\(\).hasOnly\(\['name','updatedAt'\]\)/);assert.match(rules,/allow update, delete: if false/);});

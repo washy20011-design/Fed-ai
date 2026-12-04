@@ -30,3 +30,7 @@ node_modules/
 dist/
 *.jks
 *.keystore
+
+# Local Firebase emulator logs
+*-debug.log
+*-debug.*.log

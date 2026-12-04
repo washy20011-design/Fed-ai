@@ -48,6 +48,8 @@ jobs:
           exit "$sdk_status"
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Verify Firestore authorization rules in emulator
+        run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project fed-ai-rules-test 'node tests/firestore-rules.integration.mjs'
       - run: npm run build
       - run: npx cap sync android
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon

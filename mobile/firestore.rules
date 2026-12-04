@@ -1,14 +1,57 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function signed() { return request.auth != null; }
+    function active() { return signed() && (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('disabled', false) == false); }
+    function owner(uid) { return active() && request.auth.uid == uid; }
+    function admin() { return active() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin'; }
+    function promoUserUpdate(uid) {
+      let code = request.resource.data.get('lastPromoCode', '');
+      let coupon = get(/databases/$(database)/documents/promoCodes/$(code)).data;
+      return code.size() >= 3 && owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastPromoCode','updatedAt'])
+        && !exists(/databases/$(database)/documents/users/$(uid)/redemptions/$(code))
+        && existsAfter(/databases/$(database)/documents/users/$(uid)/redemptions/$(code))
+        && request.resource.data.balance == resource.data.get('balance', 0) + coupon.credit;
+    }
     match /users/{uid} {
-      allow read: if owner(uid);
-      allow create: if owner(uid) && request.resource.data.keys().hasOnly(['email','name','plan','createdAt','updatedAt']) && request.resource.data.plan == 'basic';
-      allow update: if owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt']);
-      match /{group}/{document=**} {
-        allow read, write: if owner(uid) && group in ['settings','chats','projects','studio','usage'];
+      allow read: if (signed() && request.auth.uid == uid) || admin();
+      allow create: if admin() || (owner(uid) && request.resource.data.keys().hasOnly(['email','name','plan','createdAt','updatedAt']) && request.resource.data.plan == 'basic');
+      allow update: if admin() || (owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt'])) || promoUserUpdate(uid);
+      allow delete: if admin() && request.auth.uid != uid;
+      match /redemptions/{code} {
+        allow read: if owner(uid) || admin();
+        allow create: if owner(uid)
+          && request.resource.data.keys().hasOnly(['code','uid','credit','createdAt'])
+          && request.resource.data.uid == uid && request.resource.data.code == code
+          && get(/databases/$(database)/documents/promoCodes/$(code)).data.enabled == true
+          && get(/databases/$(database)/documents/promoCodes/$(code)).data.credit is number
+          && get(/databases/$(database)/documents/promoCodes/$(code)).data.credit >= 0
+          && request.resource.data.credit == get(/databases/$(database)/documents/promoCodes/$(code)).data.credit
+          && getAfter(/databases/$(database)/documents/promoCodes/$(code)).data.uses == get(/databases/$(database)/documents/promoCodes/$(code)).data.get('uses', 0) + 1
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.balance == get(/databases/$(database)/documents/users/$(uid)).data.get('balance', 0) + request.resource.data.credit;
       }
+      match /settings/{document=**} { allow read, write: if owner(uid); }
+      match /{group}/{document=**} {
+        allow read, write: if (owner(uid) || admin()) && group in ['chats','projects','studio','usage','files'];
+      }
+    }
+    match /systemModels/{id} { allow read: if active(); allow write: if admin(); }
+    match /systemConfig/{id} { allow read: if active(); allow write: if admin(); }
+    match /announcements/{id} { allow read: if active(); allow write: if admin(); }
+    match /promoCodes/{code} {
+      allow get: if active(); allow list: if admin(); allow create, delete: if admin();
+      allow update: if admin() || (active() && resource.data.enabled == true
+        && resource.data.get('uses', 0) < resource.data.maxUses
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses'])
+        && request.resource.data.uses == resource.data.get('uses', 0) + 1
+        && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/redemptions/$(code))
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/redemptions/$(code)));
+    }
+    match /adminAudit/{id} { allow read: if admin(); allow create: if admin() && request.resource.data.actor == request.auth.uid; allow update, delete: if false; }
+    match /paymentRequests/{id} {
+      allow read: if admin() || (owner(resource.data.uid));
+      allow create: if owner(request.resource.data.uid) && request.resource.data.keys().hasOnly(['uid','plan','status','createdAt']) && request.resource.data.status == 'pending' && request.resource.data.plan in ['plus','pro'];
+      allow update, delete: if admin();
     }
   }
 }

@@ -9,7 +9,7 @@ try{
  await page.goto(process.env.UI_TEST_URL||'http://localhost:5174');await page.waitForSelector('#modelPill',{state:'attached'});
  // Visual fixture only; this does not bypass authentication in application code.
  await page.evaluate(()=>{document.querySelector('#login').hidden=true;document.querySelector('#appBody').hidden=false;});
- await page.locator('#modelPill').click();await page.waitForSelector('dialog.mobile-sheet[open]');assert.ok(await page.locator('.choice-row').count()>0);
+ const sendBounds=await page.locator('#send').boundingBox();assert.ok(sendBounds.x>=0&&sendBounds.x+sendBounds.width<=390,'Send button fits viewport');await page.locator('#modelPill').click();await page.waitForSelector('dialog.mobile-sheet[open]');assert.ok(await page.locator('.choice-row').count()>0);
  await page.locator('.sheet-heading button').click();await page.waitForSelector('dialog.mobile-sheet',{state:'detached'});
  await page.locator('#menu').click();await page.waitForTimeout(400);assert.ok(await page.locator('#sidebar').isVisible());
  await page.locator('#drawerScrim').click({position:{x:380,y:100}});await page.waitForTimeout(400);assert.equal(await page.locator('#sidebar').isVisible(),false);

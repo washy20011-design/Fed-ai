@@ -6,3 +6,4 @@ bootApp();
 import './mobile-ui.css';
 
 import './motion.css';
+import 'highlight.js/styles/github-dark.css';
