@@ -113,7 +113,7 @@ $('#authSubmit').onclick = async () => {
 $('#aPassword').addEventListener('keydown', event => { if (event.key === 'Enter') $('#authSubmit').click(); });
 function refreshAdminEntry(state, snapshot = session()) {
   const enabled = hasAdminAccess(snapshot.profile, snapshot.user) && !snapshot.profile?.disabled;
-  $('#sideAdmin').classList.toggle('hidden',!enabled);
+  $('#sideAdmin').classList.toggle('hidden',!enabled);ui.syncSidebarProfile?.(snapshot);
   const studioSwitch = document.querySelector('#modeSwitch [data-mode=studio]');
   const codeEnabled=normalizePlan(snapshot.profile?.plan)==='admin'&&snapshot.profileVerified===true&&!snapshot.profile?.disabled;document.getElementById('commandModeStudio').hidden=!codeEnabled;document.body.classList.toggle('admin-package',codeEnabled);
   studioSwitch.classList.toggle('hidden',!codeEnabled);studioSwitch.hidden=!codeEnabled;
@@ -268,7 +268,7 @@ for (const [tile, input] of [['tileCamera', 'fileCamera'], ['tilePhoto', 'filePh
   $('#' + tile).onclick = () => { ui.closeLayer('layerAttach'); $('#' + input).click(); };
   $('#' + input).addEventListener('change', guard(() => importFiles($('#' + input))));
 }
-const quickActions=startupStep('quick-actions',()=>mountQuickActions({haptics:()=>!active||readPersonalSettings(active.uid).haptics!==false,openMenu:()=>{if(composerMode()==='chat'){if($('#layerAttach').classList.contains('open'))ui.closeLayer('layerAttach',true);else ui.openLayer('layerAttach');}}}),()=>{const plus=$('#btnPlus');if(plus)plus.onclick=()=>ui.openLayer('layerAttach');});
+const quickActions=startupStep('quick-actions',()=>mountQuickActions({haptics:()=>!active||readPersonalSettings(active.uid).haptics!==false,openMenu:()=>{if(composerMode()==='chat'){if($('#layerAttach').classList.contains('show'))ui.closeLayer('layerAttach');else ui.openLayer('layerAttach');}}}),()=>{const plus=$('#btnPlus');if(plus)plus.onclick=()=>ui.openLayer('layerAttach');});
 window.addEventListener('klee-mode-error',e=>toast(e.detail));
 $('#btnModel').onclick = guard(async () => { const state = current(); await models(state); ui.openLayer('layerModel'); requestAnimationFrame(() => ui.setModelPane(0)); });
 $('#drawerModelSettings').onclick=$('#btnModel').onclick;
@@ -460,7 +460,7 @@ async function enter(snapshot, version) {
   state.depthControl=startupStep('depth-control',()=>mountDepthControl({value:preferences.depth,onChange:depth=>state.updatePreferences({...preferences,depth}),onError:error=>toast(error.message)}));
   const sideAdmin=$('#sideAdmin'),openPanel=sideAdmin.onclick;
   sideAdmin.onclick=guard(async event=>{if(!hasAdminAccess(session().profile,session().user))return adminCodeEntry();await requireAdminDisplay(uid);if(active!==state)throw new Error('Профиль изменился');ui.closeDrawer();await openPanel(event);});
-  sideAdmin.textContent='Admin';sideAdmin.setAttribute('aria-label','Админ-панель');
+  sideAdmin.setAttribute('aria-label','Админ-панель');
   state.adminCodeButtons=[];refreshAdminEntry(state);
   const logoutButton=button('Выйти из аккаунта',guard(async()=>{state.controller.stop();await logout();}),'row');logoutButton.hidden=true;$('#layerSettings .sheet-body')?.append(logoutButton);
   state.stopChats = observeRecords(uid, 'chats', () => { if (version === generation) void history(state); }, { max: 500, onError: error => console.warn('Chats sync:', error.code) });

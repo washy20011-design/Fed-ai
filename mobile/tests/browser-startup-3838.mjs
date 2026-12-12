@@ -23,9 +23,9 @@ try{
  async function configure(){await page.evaluate(async()=>{const {firebase,store}=__startupTest;await store.saveSharedGatewayCache(firebase.session().user.uid,{baseUrl:'https://startup3838.test/v1',keys:[{id:'synthetic3838',key:'synthetic-startup-3838',enabled:true}],revision:1,updatedAt:Date.now()});});}
  async function clickChecks(send=true){
   await page.locator('#btnMenu').click();await expect(page.locator('#sidebar')).toHaveClass(/open/);
-  await page.locator('#btnNewChat').click();await expect(page.locator('#sidebar')).not.toHaveClass(/open/);await expect(page.locator('#welcome')).toBeVisible();
+  await page.locator('#sideNew').click();await expect(page.locator('#sidebar')).not.toHaveClass(/open/);await expect(page.locator('#welcome')).toBeVisible();
   await page.locator('#btnPlus').click();await expect(page.locator('#layerAttach')).toHaveClass(/open/);await page.locator('#btnPlus').click();await page.waitForTimeout(400);
-  await page.locator('#btnModel').click();await expect(page.locator('#modelWheel')).toHaveClass(/is-open/);await page.locator('#modelWheelClose').click();await page.waitForTimeout(700);
+  await page.locator('#btnModel').click();await expect(page.locator('#modelWheelPopover')).toHaveClass(/is-open/);await page.keyboard.press('Escape');await page.waitForTimeout(700);
   if(send){await configure();await page.locator('#input').fill('Проверка запуска');await page.locator('#btnSend').click();await expect(page.locator('.msg.assistant').last()).toContainText('Ответ проверки 3838');assert.ok(sent>0);}
   const blocked=await page.evaluate(()=>[...document.querySelectorAll('.layer:not(.open),#sidebar:not(.open),#admin:not(.open),#scrim:not(.on),#depthPopover:not(.is-open),#voicePanel:not(.is-open)')].filter(n=>getComputedStyle(n).display!=='none'&&(getComputedStyle(n).pointerEvents!=='none'||getComputedStyle(n).visibility!=='hidden')).map(n=>n.id));assert.deepEqual(blocked,[]);
   const radius=await page.locator('#composer').evaluate(n=>getComputedStyle(n).borderBottomLeftRadius);assert.equal(radius,'28px');
@@ -43,7 +43,7 @@ try{
  for(const step of ['liquid-glass','settings-ui','model-wheel','studio','chat-experience','quick-actions','services','projects']){
   await page.addInitScript(value=>{window.__KLEE_TEST_FAIL_STEP__=value;},step);await page.reload();await ready();
   assert.ok(await page.locator('#startupError').isVisible(),step+' reports error');await page.locator('#startupError button').click();
-  await page.locator('#btnMenu').click();await expect(page.locator('#sidebar')).toHaveClass(/open/);await page.locator('#btnNewChat').click();
+  await page.locator('#btnMenu').click();await expect(page.locator('#sidebar')).toHaveClass(/open/);await page.locator('#sideNew').click();
   await configure();await page.locator('#input').fill('Проверка изоляции '+step);await page.locator('#btnSend').click();await expect(page.locator('.msg.assistant').last()).toContainText('Ответ проверки 3838');
   assert.equal(await page.evaluate(()=>__kleeStartup.steps[window.__KLEE_TEST_FAIL_STEP__]),'failed');
  }

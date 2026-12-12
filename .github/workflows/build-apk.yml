@@ -1,0 +1,147 @@
+name: klee APK and Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: klee-latest-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    outputs:
+      app-dir: ${{ steps.project.outputs.dir }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Locate Capacitor project
+        id: project
+        shell: bash
+        run: |
+          if [[ -f mobile/package.json && -f mobile/capacitor.config.json ]]; then
+            echo 'dir=mobile' >> "$GITHUB_OUTPUT"
+          elif [[ -f package.json && -f capacitor.config.json ]]; then
+            echo 'dir=.' >> "$GITHUB_OUTPUT"
+          else
+            echo 'A complete Capacitor project is required, not only www files.' >&2
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # Existing klee sources explicitly require Node >=22.12. Do not ignore
+      # that engine constraint merely to keep the bootstrap runtime at Node20.
+      - name: Read project engine
+        id: engine
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: node -e 'const p=require("./package.json");require("fs").appendFileSync(process.env.GITHUB_OUTPUT,"modern="+Boolean(p.engines?.node?.includes("22"))+"\n")'
+      - uses: actions/setup-node@v4
+        if: steps.engine.outputs.modern == 'true'
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Install, test and build web app
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: |
+          npm ci --no-audit --no-fund
+          node --test --test-concurrency=2 tests/*.test.js
+          npm run build -- --base "/${GITHUB_REPOSITORY#*/}/"
+          touch dist/.nojekyll
+          # Pages artifact below is the repository-base output; rebuild relative APK assets afterwards.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klee-web-dist
+          path: ${{ steps.project.outputs.dir }}/dist/
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Prepare relative native assets
+        working-directory: ${{ steps.project.outputs.dir }}
+        run: npm run build -- --base ./ && npx cap sync android
+      - name: Restore ORIGINAL signing key (never generate a replacement)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KLEE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.KLEE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KLEE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KLEE_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$STORE_PASSWORD" && test -n "$KEY_ALIAS" && test -n "$KEY_PASSWORD" || { echo 'Configure the four KLEE signing secrets with the ORIGINAL key. Refusing to rotate the installed-app signature.' >&2; exit 1; }
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/klee-original.keystore"
+      - name: Build compatible debug APK
+        working-directory: ${{ steps.project.outputs.dir }}/android
+        env:
+          KLEE_KEYSTORE: ${{ runner.temp }}/klee-original.keystore
+          KLEE_STORE_PASSWORD: ${{ secrets.KLEE_STORE_PASSWORD }}
+          KLEE_KEY_ALIAS: ${{ secrets.KLEE_KEY_ALIAS }}
+          KLEE_KEY_PASSWORD: ${{ secrets.KLEE_KEY_PASSWORD }}
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon --max-workers=1
+      - name: Verify application and certificate; create provenance
+        working-directory: ${{ steps.project.outputs.dir }}
+        env:
+          EXPECTED_CERT: '6cc03ca606f2efffaeb63ca218044dac7259615355e978d5394c298554eaeb73'
+        shell: bash
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          "$TOOLS/aapt" dump badging "$APK" | head -1 | grep "name='ai.fed.mobile'"
+          "$TOOLS/apksigner" verify --print-certs "$APK" > "$RUNNER_TEMP/klee-cert.txt"
+          grep -F "certificate SHA-256 digest: $EXPECTED_CERT" "$RUNNER_TEMP/klee-cert.txt"
+          APK_SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          printf '{"commit":"%s","applicationId":"ai.fed.mobile","certificateSHA256":"%s","apkSHA256":"%s"}\n' "$GITHUB_SHA" "$EXPECTED_CERT" "$APK_SHA" > android/app/build/outputs/apk/debug/build-info.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: klee-debug-apk
+          path: |
+            ${{ steps.project.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+            ${{ steps.project.outputs.dir }}/android/app/build/outputs/apk/debug/build-info.json
+          if-no-files-found: error
+      - name: Publish predictable APK asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: klee Latest APK
+          target_commitish: ${{ github.sha }}
+          body: 'klee-build-sha: ${{ github.sha }}'
+          overwrite_files: true
+          files: |
+            ${{ steps.project.outputs.dir }}/android/app/build/outputs/apk/debug/app-debug.apk
+            ${{ steps.project.outputs.dir }}/android/app/build/outputs/apk/debug/build-info.json
+          fail_on_unmatched_files: true
+      - name: Remove temporary signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/klee-original.keystore" "$RUNNER_TEMP/klee-cert.txt"
+  deploy-github-pages:
+    needs: build-android-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: klee-web-dist
+          path: site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deployment

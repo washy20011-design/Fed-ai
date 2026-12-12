@@ -453,3 +453,34 @@ html body #chatScreen[data-mode=studio] .topbar{grid-template-columns:82px minma
 @media(max-width:420px){html body #chatScreen .composerWrap{padding-left:max(10px,env(safe-area-inset-left))!important;padding-right:max(10px,env(safe-area-inset-right))!important}html body #chatScreen .composerRow{grid-template-columns:89px minmax(0,1fr) 89px!important;gap:7px!important}html body #chatScreen #btnModel .model-pill-label{font-size:11px!important}}
 @media(max-width:340px){html body #chatScreen #composer{padding:10px!important}html body #chatScreen .composerRow{gap:5px!important}html body #chatScreen .topbar{padding-inline:14px!important}}
 html body #chatScreen .composerRow>.composer-capsule[hidden],html body #composer [hidden]{display:none!important}
+
+/* 4343 portal stays in body, not in any filtered mobile composer wrapper. */
+body>#modelWheelBackdrop{position:fixed;inset:0;z-index:9990}
+body>#modelWheelPopover{position:fixed;z-index:9999;overflow:hidden;border-radius:22px}
+body>#modelWheelPopover[hidden],body>#modelWheelBackdrop[hidden]{display:none!important;opacity:0!important;visibility:hidden!important;pointer-events:none!important}
+html body #chatScreen .composerWrap,html body #chatScreen .composer,html body #chatScreen .composer-bar,html body #chatScreen .composer-capsule{z-index:40!important}
+@media(max-width:360px){#modelWheelPopover .model-wheel-row{padding-inline:14px;font-size:12px}#modelWheelPopover .model-wheel-row[aria-selected=true]{font-size:13px}}
+
+/* 4444: opaque drawer shell is shared by every mobile section and theme. */
+html body #sidebar.sidebar-drawer{width:min(320px,86vw)!important;background:var(--surface)!important;border-radius:28px!important;overflow-x:hidden!important;box-sizing:border-box!important}
+html body #sidebar.sidebar-drawer .sidebar-panel{background:var(--surface)!important;overflow-x:hidden!important}
+html body #sidebar.sidebar-drawer #sideAvatar{width:36px!important;height:36px!important;min-width:36px!important}
+html body #sidebar.sidebar-drawer #sideProfile{flex:1 1 0!important;min-width:0!important}
+html body #sidebar.sidebar-drawer #sideMail{font-size:12px!important}
+/* Landscape/keyboard fallback: preserve all controls in normal flow rather
+   than allowing fixed-height headers to overlap the history and footer. */
+@media(max-height:620px){html body #sidebar.sidebar-drawer .sidebar-panel{overflow-y:auto!important;overscroll-behavior:contain}html body #sidebar.sidebar-drawer #historyCard{flex:0 0 190px!important;min-height:190px!important}html body #sidebar.sidebar-drawer .drawer-extras{max-height:160px}}
+html body #sidebar.sidebar-drawer #historyCard.history-card.klee-liquid-glass{background:var(--surface)!important;border:0!important;border-top:1px solid var(--border)!important;border-radius:0!important;padding:10px 0 0!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html body #sidebar.sidebar-drawer #historyCard::before,html body #sidebar.sidebar-drawer #historyCard::after{display:none!important;content:none!important}
+
+/* 4545 enforce opaque fixed shells after legacy mobile overrides. */
+html body #sidebar.sidebar-drawer{top:8px!important;bottom:8px!important;left:8px!important;height:auto!important;z-index:9998!important;opacity:1!important;background:#f6f5f2!important}
+:root[data-theme=dark] body #sidebar.sidebar-drawer{background:#161618!important}
+html body #sidebar.sidebar-drawer .sidebar-panel{overflow-y:hidden!important;background:#f6f5f2!important;opacity:1!important}
+:root[data-theme=dark] body #sidebar.sidebar-drawer .sidebar-panel{background:#161618!important}
+html body #layerAttach>.sheet.plus-menu-popover{padding:0!important;transform-origin:bottom left!important;background:rgba(255,255,255,.96)!important}
+:root[data-theme=dark] body #layerAttach>.sheet.plus-menu-popover{background:rgba(28,28,32,.96)!important}
+html body #depthPopover.effort-popover{z-index:9995!important;background:rgba(255,255,255,.97)!important}
+:root[data-theme=dark] body #depthPopover.effort-popover{background:rgba(28,28,32,.97)!important}
+html body #chatScreen :is(.composerWrap,#composer,.composer-bar,.composerRow,.composer-capsule,#modelSlot,#modelWheel,#btnPlus){z-index:20!important}
+@media(max-height:620px){html body #sidebar.sidebar-drawer .sidebar-panel{gap:4px!important;padding-bottom:8px!important;padding-top:calc(12px + env(safe-area-inset-top))!important}html body #sidebar.sidebar-drawer #historyCard{flex:1 1 0!important;min-height:0!important}html body #sidebar.sidebar-drawer .drawer-profile-card{padding:6px 10px!important;gap:4px!important}html body.code-mode #sidebar.sidebar-drawer .drawer-code-actions{max-height:70px!important;padding:4px!important}html body #sidebar.sidebar-drawer .drawer-code-content{overflow-y:auto!important}html body #sidebar.sidebar-drawer .drawer-current-search{display:none!important}html body #sidebar.sidebar-drawer .drawer-extras{max-height:80px!important}}

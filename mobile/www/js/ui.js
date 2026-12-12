@@ -12,9 +12,7 @@ import {speakVoice,stopVoice} from './voice.js';
 import {saveBlob} from './download.js';
 // 1616: disclose extra paid recognition calls and text-only final synthesis.
 export {visualBatchConfirmation} from './visual-batching.js';
-// 1515: model-wheel owns the body-level close control and staged seamless capsule motion.
-// A single in-composer model capsule owns both modes; only X closes the open drum.
-// The normal label is replaced, never painted under a separate floating window.
+// The model wheel owns its body-level portal independently of the drawer.
 export {mountModelWheel} from './model-wheel.js';
 import {mountMotion} from './motion.js';
 import {mountLiquidGlass} from './liquid-glass.js';
@@ -37,10 +35,12 @@ import { backDispatcher } from './android.js';
 export const $ = selector => document.querySelector(selector);
 export function positionAttachmentMenu(){
  const plus=document.getElementById('btnPlus'),layer=document.getElementById('layerAttach');if(!plus||!layer)return;
- const b=plus.getBoundingClientRect(),capsule=plus.closest('.composer-left')?.getBoundingClientRect()||b;
- layer.style.setProperty('--attach-left',capsule.left+'px');layer.style.setProperty('--attach-bottom',(innerHeight-b.bottom)+'px');
- layer.style.setProperty('--attach-width',Math.min(310,innerWidth-capsule.left-12)+'px');
- layer.style.setProperty('--attach-button-height',b.height+'px');const composer=document.getElementById('composer').getBoundingClientRect();layer.style.setProperty('--attach-clearance',Math.max(b.height+6,b.bottom-composer.top+8)+'px');
+ const btnRect=plus.getBoundingClientRect();
+ layer.querySelector('.sheet')?.classList.add('plus-menu-popover');
+ layer.style.setProperty('--attach-left',btnRect.left+'px');
+ layer.style.setProperty('--attach-bottom',(window.innerHeight-btnRect.top+8)+'px');
+ layer.style.setProperty('--attach-width',Math.min(310,window.innerWidth-btnRect.left-12)+'px');
+ layer.style.setProperty('--attach-clearance','0px');
 }
 export function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -343,8 +343,37 @@ export function commitHistoryList(container,owner,signature,render,update){
  if(!previous||previous.owner!==owner||previous.signature!==signature){const fragment=document.createDocumentFragment();render(fragment);container.replaceChildren(fragment);historyCache.set(container,{owner,signature});}
  update?.(container);
 }
+function mountEffortPortal(){
+ const panel=document.getElementById('depthPopover'),composer=document.getElementById('composer');if(!panel||!composer)return ()=>{};
+ const home=panel.parentNode,marker=document.createComment('effort portal home');home.insertBefore(marker,panel);panel.classList.add('effort-popover');document.body.appendChild(panel);
+ let frame=0;
+ function position(){frame=0;if(!panel.classList.contains('is-open'))return;const r=composer.getBoundingClientRect();panel.style.left=r.left+'px';panel.style.width=r.width+'px';panel.style.bottom=Math.max(8,innerHeight-r.bottom)+'px';panel.style.minHeight=Math.max(152,r.height)+'px';}
+ function queue(){if(!frame&&panel.classList.contains('is-open'))frame=requestAnimationFrame(position);}
+ const observer=new MutationObserver(queue);observer.observe(panel,{attributes:true,attributeFilter:['class']});const resize=new ResizeObserver(queue);resize.observe(composer);window.addEventListener('resize',queue);window.visualViewport?.addEventListener('resize',queue);window.visualViewport?.addEventListener('scroll',queue);
+ return ()=>{cancelAnimationFrame(frame);observer.disconnect();resize.disconnect();window.removeEventListener('resize',queue);window.visualViewport?.removeEventListener('resize',queue);window.visualViewport?.removeEventListener('scroll',queue);panel.classList.remove('effort-popover');for(const key of ['left','width','bottom','min-height'])panel.style.removeProperty(key);if(marker.parentNode)marker.replaceWith(panel);else home.appendChild(panel);};
+}
+// Role badge is deliberately independent of the paid Admin package.
+export function renderSidebarProfile(snapshot=firebaseSession()){
+ const badge=document.getElementById('sideRoleBadge');if(!badge)return;
+ const admin=hasAdminAccess(snapshot.profile,snapshot.user)&&!snapshot.profile?.disabled;
+ badge.hidden=!admin;badge.textContent='ADMIN';
+ const plan=document.getElementById('sidePlan');if(plan){plan.hidden=admin;plan.setAttribute('aria-label','Тариф '+(plan.textContent||''));}
+ const adminButton=document.getElementById('sideAdmin');adminButton?.setAttribute('aria-label','Админ-панель');adminButton?.setAttribute('title','Админ-панель');
+}
+function mountDrawerActions(){
+ const events=new AbortController();
+ const pairs=[['drawerGitPull','studioGitPull'],['drawerGitPush','studioGitPush']];
+ function sync(){for(const [proxyId,targetId]of pairs){const proxy=document.getElementById(proxyId),target=document.getElementById(targetId);if(proxy)proxy.disabled=!target||target.disabled;}}
+ for(const [proxyId,targetId]of pairs)document.getElementById(proxyId)?.addEventListener('click',()=>{const target=document.getElementById(targetId);if(target&&!target.disabled){target.click();sync();}},{signal:events.signal});
+ const observer=new MutationObserver(sync),studio=document.getElementById('studio');if(studio)observer.observe(studio,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});
+ window.addEventListener('klee-mode-change',sync,{signal:events.signal});sync();
+ return ()=>{events.abort();observer.disconnect();};
+}
 export function createUI() {
   const stack = [], timers = new Map(), cleanups = [];
+  cleanups.push(mountDrawerActions());
+  cleanups.push(mountEffortPortal());
+  const drawer=document.getElementById('sidebar');drawer.inert=!drawer.classList.contains('open');drawer.setAttribute('aria-hidden',String(drawer.inert));
   const tokens=mountTokenPopover();cleanups.push(()=>tokens.dispose());
   const modelLabel=startupStep('model-label',()=>mountModelLabel());cleanups.push(()=>modelLabel?.dispose());
   const motion=startupStep('motion',()=>mountMotion());cleanups.push(()=>motion?.dispose());
@@ -353,8 +382,8 @@ export function createUI() {
   let modelPane = 0;
   const lock = () => {document.body.classList.toggle('lock', stack.length > 0 || $('#sidebar').classList.contains('open'));window.dispatchEvent(new Event('klee-overlay'));};
   let drawerTimer;
-  function closeDrawer() {clearTimeout(drawerTimer);$('#sidebar').classList.remove('open','is-open','is-dragging');$('#sidebar').style.transform='';$('#scrim').classList.remove('on');lock();drawerTimer=setTimeout(()=>{document.body.classList.remove('drawer-open');window.dispatchEvent(new Event('klee-drawer'));},matchMedia('(prefers-reduced-motion: reduce)').matches?0:280);}
-  function openDrawer() {clearTimeout(drawerTimer);document.body.classList.add('drawer-open');$('#sidebar').style.transform='';$('#sidebar').classList.remove('is-dragging');$('#sidebar').classList.add('open','is-open');$('#scrim').classList.add('on');window.dispatchEvent(new Event('klee-drawer'));lock();}
+  function closeDrawer() {drawer.inert=true;drawer.setAttribute('aria-hidden','true');if(drawer.contains(document.activeElement))document.getElementById('btnMenu')?.focus({preventScroll:true});clearTimeout(drawerTimer);$('#sidebar').classList.remove('open','is-open','is-dragging');$('#sidebar').style.transform='';$('#scrim').classList.remove('on');lock();drawerTimer=setTimeout(()=>{document.body.classList.remove('drawer-open');window.dispatchEvent(new Event('klee-drawer'));},matchMedia('(prefers-reduced-motion: reduce)').matches?0:280);}
+  function openDrawer() {const surface=drawer.querySelector('.sidebar-panel');if(surface)surface.scrollTop=0;drawer.inert=false;drawer.setAttribute('aria-hidden','false');renderSidebarProfile();clearTimeout(drawerTimer);document.body.classList.add('drawer-open');$('#sidebar').style.transform='';$('#sidebar').classList.remove('is-dragging');$('#sidebar').classList.add('open','is-open');$('#scrim').classList.add('on');window.dispatchEvent(new Event('klee-drawer'));lock();}
   cleanups.push(()=>{clearTimeout(drawerTimer);document.body.classList.remove('drawer-open');});
   function closeLayer(id, immediate = false) {
     const layer = document.getElementById(id); if (!layer) return;
@@ -365,7 +394,7 @@ export function createUI() {
     layer.dispatchEvent(new Event('fed-close'));
     if (id === 'layerPreview') { $('#previewFrame').onload = null; $('#previewFrame').src = 'about:blank'; }
     if (immediate) layer.classList.remove('open');
-    else timers.set(id, setTimeout(() => { layer.classList.remove('open'); timers.delete(id); }, 320));
+    else timers.set(id, setTimeout(() => { layer.classList.remove('open'); timers.delete(id); }, id==='layerAttach'?280:320));
     lock();
   }
   function openLayer(id) {
@@ -420,7 +449,7 @@ export function createUI() {
     return { layer, body, remove: () => { closeLayer(id, true); layer.remove(); } };
   }
   function click(event) {
-    const attach=document.getElementById('layerAttach');if(attach?.classList.contains('open')&&!event.target.closest('#layerAttach,#btnPlus'))closeLayer('layerAttach',true);
+    const attach=document.getElementById('layerAttach');if(attach?.classList.contains('open')&&!event.target.closest('#layerAttach,#btnPlus'))closeLayer('layerAttach');
     const close = event.target.closest('[data-close]');
     if (close) { const layer = close.closest('.layer'); if (layer) closeLayer(layer.id); }
   }
@@ -473,7 +502,7 @@ export function createUI() {
   for (const [name, handler] of [['pointerdown', pointerDown], ['pointermove', pointerMove], ['pointerup', pointerUp], ['pointercancel', pointerUp]]) {
     document.addEventListener(name, handler, { passive: true }); cleanups.push(() => document.removeEventListener(name, handler));
   }
-  return { closeTokens:tokens.close, openLayer, closeLayer, closeAll, openDrawer, closeDrawer, createLayer, setModelPane, toast,
+  return { syncSidebarProfile:renderSidebarProfile, closeTokens:tokens.close, openLayer, closeLayer, closeAll, openDrawer, closeDrawer, createLayer, setModelPane, toast,
     dispose() { activePicker?.dispose(); activePicker = undefined; closeAll(); for (const cleanup of cleanups) cleanup(); } };
 }
 
@@ -498,7 +527,7 @@ function quizHost(source,key,onReview,reuse=[]){
 }
 function tableShells(container){for(const table of container.querySelectorAll('table')){if(table.closest('.klee-table-card'))continue;const card=element('section','klee-table-card klee-liquid-glass'),bar=element('div','klee-table-toolbar'),scroll=element('div','klee-table-scroll'),status=element('p','klee-table-status');status.setAttribute('role','status');
  table.before(card);card.append(bar,scroll,status);scroll.append(table);scroll.tabIndex=0;scroll.setAttribute('aria-label','Таблица, горизонтальная прокрутка');
- for(const [action,label]of [['copy','Копировать'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['csv','CSV'],['expand','⛶ Развернуть']]){const b=button(label,()=>{b.disabled=true;status.textContent='Подготовка…';void import('./table-export.js').then(module=>module.tableAction(table,action,{onError:error=>toast(error.message)})).then(result=>{status.textContent=action==='copy'?(result?'Скопировано: HTML и TSV':'Скопирован TSV; HTML недоступен в браузере'):action==='expand'?'':'Файл передан на сохранение';}).catch(error=>{status.textContent=error.message;toast(error.message);}).finally(()=>b.disabled=false);},'klee-rich-button');b.dataset.tableAction=action;bar.append(b);}
+ for(const [action,label]of [['copy','Копировать'],['docx','Word (.docx)'],['xlsx','Excel (.xlsx)'],['csv','CSV'],['expand','Развернуть']]){const b=button(label,()=>{b.disabled=true;status.textContent='Подготовка…';void import('./table-export.js').then(module=>module.tableAction(table,action,{onError:error=>toast(error.message)})).then(result=>{status.textContent=action==='copy'?(result?'Скопировано: HTML и TSV':'Скопирован TSV; HTML недоступен в браузере'):action==='expand'?'':'Файл передан на сохранение';}).catch(error=>{status.textContent=error.message;toast(error.message);}).finally(()=>b.disabled=false);},'klee-rich-button');b.dataset.tableAction=action;bar.append(b);}
  }}
 function streamQuizBody(node,text,options){const parts=splitQuizBlocks(text,{streaming:true}),previous=node.richParts||[];if(!node.richParts)node.body.replaceChildren();const current=[];
  let quizNumber=0;parts.forEach((part,index)=>{let item=previous[index];const kind=part.type,quizKey=kind==='quiz'?options.sessionKey+':'+quizNumber++:'';if(!item||item.type!==kind){if(item)item.node.remove();const n=kind==='quiz'?quizHost(part.text,quizKey,options.onQuizReview):element(kind==='pending'?'section':'span',kind==='pending'?'klee-quiz-pending klee-liquid-glass':'');if(kind==='pending'){n.textContent='Составляю вопросы…';n.setAttribute('role','status');}item={type:kind,node:n,text:''};node.body.append(n);}if(kind==='quiz'&&item.text===''){item.text=part.text;}if(kind==='markdown'){if(part.text.startsWith(item.text)){const delta=part.text.slice(item.text.length);if(delta){if(!item.leaf){item.leaf=document.createTextNode('');item.node.append(item.leaf);}item.leaf.appendData(delta);}}else{item.node.textContent=part.text;item.leaf=item.node.firstChild;}item.text=part.text;}current.push(item);});for(const item of previous.slice(parts.length))item.node.remove();node.richParts=current;node.renderedContent=text;node.liveText=true;

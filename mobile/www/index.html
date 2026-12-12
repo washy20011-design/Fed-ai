@@ -220,7 +220,7 @@
         </div>
         <div id="modelSlot" class="model-slot">
           <section id="modelWheel" class="model-wheel klee-liquid-glass" aria-label="Выбор модели">
-            <button class="modelpill" id="btnModel" type="button" aria-label="Выбрать модель; удерживайте 0,5 секунды для барабана" aria-haspopup="listbox" aria-expanded="false" aria-controls="modelWheelList">
+            <button class="modelpill" id="btnModel" type="button" aria-label="Выбрать модель; удерживайте 0,5 секунды для барабана" aria-haspopup="dialog" aria-expanded="false" aria-controls="modelWheelPopover">
               <span class="t model-pill-label" id="modelLabel">Загрузка…</span>
               <svg class="model-pill-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
             </button>
@@ -233,9 +233,6 @@
               </div>
             </div>
           </section>
-          <div class="model-drum-controls">
-            <button id="modelWheelClose" hidden class="model-wheel-close klee-liquid-glass" type="button" aria-label="Закрыть барабан моделей" aria-hidden="true" tabindex="-1"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-          </div>
         </div>
 
 
@@ -257,31 +254,22 @@
 
 <!-- ======================== САЙДБАР ======================== -->
 <div id="scrim"></div>
-<aside id="sidebar">
-  <div class="drawer-mode-head">      <div class="modeswitch klee-liquid-glass" id="modeSwitch" data-liquid-surface role="tablist">
+<aside id="sidebar" class="sidebar-drawer" aria-label="Меню приложения"><div class="sidebar-panel">
+<div class="drawer-mode-head">      <div class="modeswitch klee-liquid-glass" id="modeSwitch" data-liquid-surface role="tablist">
         <span id="kleeModeDrop" class="klee-glass-drop klee-liquid-glass" aria-hidden="true"></span>
         <button class="on" data-mode="chat" role="tab">ЧАТ</button>
         <button data-mode="studio" hidden role="tab">KLEE CODE</button>
       </div></div>
-<div class="drawer-code-actions"><button class="header-action studio-chip" hidden id="studioRepoChip" title="Выбрать репозиторий">
+<section class="side-head drawer-profile-card" aria-label="Профиль и действия">
+ <div class="drawer-identity"><div class="avatar" id="sideAvatar">F</div><div class="profile-capsule" id="sideProfile" role="button" tabindex="0" aria-label="Переключить аккаунт"><div class="side-name" id="sideName">Загрузка…</div><div class="side-mail" id="sideMail"></div></div></div>
+ <div class="drawer-header-actions" role="group" aria-label="Действия профиля"><div class="drawer-profile-badges"><span id="sideRoleBadge" class="drawer-role-badge" hidden>ADMIN</span><span class="badge" id="sidePlan">None</span></div><button id="sideAdmin" class="drawer-admin klee-liquid-glass" data-liquid-surface aria-label="Admin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 4v5c0 5-8 9-8 9s-8-4-8-9V7l8-4Z"/><path d="m8 12 3 3 5-6"/></svg></button><button id="sideSettings" class="drawer-settings klee-liquid-glass" data-liquid-surface aria-label="Настройки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2 4 0 .5 2.5 1.5.6 2.1-1.4 2.8 2.8-1.4 2.1.6 1.5L22 10v4l-2.5.5-.6 1.5 1.4 2.1-2.8 2.8-2.1-1.4-1.5.6L14 22h-4l-.5-2.5-1.5-.6-2.1 1.4-2.8-2.8 1.4-2.1-.6-1.5L2 14v-4l2.5-.5.6-1.5-1.4-2.1 2.8-2.8 2.1 1.4 1.5-.6Z"/><circle cx="12" cy="12" r="3"/></svg></button><button class="drawer-new-chat" id="sideNew" type="button" aria-label="Новый чат"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span id="btnNewChat" class="drawer-sr-only">Новый чат</span></button></div>
+</section>
+<section class="drawer-code-actions" aria-label="Инструменты Klee Code"><div class="drawer-code-content"><button class="header-action studio-chip" hidden id="studioRepoChip" title="Выбрать репозиторий">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 3v12a3 3 0 0 0 3 3h9"/><circle cx="6" cy="3" r="1.6"/><circle cx="18" cy="18" r="1.6"/><path d="M18 9v9"/><circle cx="12" cy="3" r="1.6"/></svg>
       <span id="studioRepoText">Локально · main</span>
-    </button><button id="studioNewThread" class="header-action" type="button" hidden aria-label="Новый тред агента" title="Новый тред агента"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 6h14M9 3h6M7 6l1 15h8l1-15M10 10v7m4-7v7"/></svg><span>Новый тред</span></button><button id="btnCompact" class="depth-button" type="button" hidden aria-label="Сжать контекст Klee Code" title="/compact · отдельный запрос с учётом расхода"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 6 6M4 9h5V4m12 17-6-6m5 0h-5v5M21 3l-6 6m0-5v5h5M3 21l6-6m-5 0h5v5"/></svg><span>Сжать контекст кода</span></button></div>
-  <div class="side-head">
-    <div class="avatar klee-liquid-glass" id="sideAvatar" data-liquid-surface>F</div>
-    <div class="profile-capsule klee-liquid-glass" id="sideProfile" data-liquid-surface>
-      <div class="side-name" id="sideName">Загрузка…</div>
-      <div class="side-mail" id="sideMail"></div>
-    </div>
-
-    <div class="drawer-header-actions" role="group" aria-label="Настройки и администрирование"><div class="badge blue klee-liquid-glass" id="sidePlan" data-liquid-surface>Basic</div><button id="sideSettings" class="drawer-settings klee-liquid-glass" data-liquid-surface aria-label="Настройки"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m10 2 4 0 .5 2.5 1.5.6 2.1-1.4 2.8 2.8-1.4 2.1.6 1.5L22 10v4l-2.5.5-.6 1.5 1.4 2.1-2.8 2.8-2.1-1.4-1.5.6L14 22h-4l-.5-2.5-1.5-.6-2.1 1.4-2.8-2.8 1.4-2.1-.6-1.5L2 14v-4l2.5-.5.6-1.5-1.4-2.1 2.8-2.8 2.1 1.4 1.5-.6Z"/><circle cx="12" cy="12" r="3"/></svg></button><button id="sideAdmin" class="drawer-admin klee-liquid-glass" data-liquid-surface aria-label="Admin"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 8-3 3-8-8zM8 7l8 8M13 12l-8 8-2-2 8-8M12 21h10M14 18h6v3h-6z"/></svg></button></div>
-  </div>
-  <div class="side-scroll">
-<div class="drawer-top-actions"><button id="drawerModelSettings" class="side-btn" type="button" aria-label="Модели и быстрые слоты"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Модели и быстрые слоты</span></button>    <button class="side-btn newchat klee-liquid-glass" id="sideNew" data-liquid-surface>
-      <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
-      <span id="btnNewChat">НОВЫЙ ЧАТ</span>
-    </button>
-</div>    <section class="history-card klee-liquid-glass" id="historyCard" data-liquid-surface aria-label="История чатов">
+    </button><button id="studioNewThread" class="header-action" type="button" hidden aria-label="Новый тред агента" title="Новый тред агента"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 6h14M9 3h6M7 6l1 15h8l1-15M10 10v7m4-7v7"/></svg><span>Новый тред</span></button><button id="btnCompact" class="depth-button" type="button" hidden aria-label="Сжать контекст Klee Code" title="/compact · отдельный запрос с учётом расхода"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m3 3 6 6M4 9h5V4m12 17-6-6m5 0h-5v5M21 3l-6 6m0-5v5h5M3 21l6-6m-5 0h5v5"/></svg><span>Сжать контекст кода</span></button><div class="drawer-git-actions"><button id="drawerGitPull" type="button" aria-label="Pull GitHub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></svg><span>Pull</span></button><button id="drawerGitPush" type="button" aria-label="Push GitHub"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v5h16v-5"/></svg><span>Push</span></button></div></div></section>
+<div class="side-scroll"><div class="drawer-top-actions"><button id="drawerModelSettings" class="side-btn" type="button" aria-label="Модели и быстрые слоты"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Модели и быстрые слоты</span><svg class="drawer-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
+<section class="history-card" id="historyCard" aria-label="История чатов">
       <div class="history-heading"><b>ИСТОРИЯ ЧАТОВ</b><span aria-hidden="true">|</span><button id="historySelect" aria-pressed="false">выделить</button></div>
       <button id="historyDelete" class="history-delete" hidden>Удалить выбранные (0)</button>
       <input id="historySearch" class="local-search" type="search" placeholder="Поиск чатов и сообщений" aria-label="Поиск по названиям чатов и сообщениям" autocomplete="off" maxlength="200"><p id="historySearchStatus" class="hint" role="status" aria-live="polite" hidden></p>
@@ -293,7 +281,7 @@
           </div><button id="drawerSearchClose" class="header-action" type="button" aria-label="Закрыть поиск"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></details>
       <div id="chatList"></div>
     </section>
-    <details class="drawer-extras"><summary>Проекты и возможности</summary>
+<details class="drawer-extras"><summary>Проекты и возможности</summary>
     <div class="section-label">Проекты · блокноты</div>
     <div id="projectList"></div>
     <button class="side-btn" id="sideNewProject">
@@ -309,13 +297,9 @@
       <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 19V5M4 19h16M8 16v-4M12 16V8M16 16v-6"/></svg>
       Расход и лимиты
     </button>
-    </details>
-  </div>
-  <div class="side-foot">
-
-    <div class="drawer-version">WSTABLE 0.7.6</div>
-  </div>
-</aside>
+    </details></div>
+<div class="side-foot"><div class="drawer-version">WSTABLE 0.7.6</div></div>
+</div></aside>
 
 <!-- ======================== ШТОРКА: МОДЕЛИ ======================== -->
 
