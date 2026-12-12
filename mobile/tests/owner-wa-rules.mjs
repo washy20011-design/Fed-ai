@@ -1,0 +1,60 @@
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { readFileSync } from 'node:fs';
+const env = await initializeTestEnvironment({ projectId: 'fed-ai-local-rules-test', firestore: { host: '127.0.0.1', port: 8082, rules: readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8') } });
+let checks = 0;
+const yes = async operation => { await assertSucceeds(operation); checks++; };
+const no = async operation => { await assertFails(operation); checks++; };
+const basic = email => ({ email, name: 'Test', role: 'user', plan: 'basic', disabled: false, balance: 0, fileLimitBytes: 26214400 });
+const fields = { role: 'admin', plan: 'pro', disabled: false, fileLimitBytes: 1073741824 };
+try {
+ await env.clearFirestore();
+ const owner = env.authenticatedContext('owner', { email: 'washy20011@gmail.com', email_verified: false }).firestore();
+ const user = env.authenticatedContext('user', { email: 'user@example.test' }).firestore();
+ const fresh = env.authenticatedContext('fresh', { email: 'fresh@example.test' }).firestore();
+ const blocked = env.authenticatedContext('blocked', { email: 'blocked@example.test' }).firestore();
+ const stranger = env.authenticatedContext('stranger', { email: 'stranger@example.test' }).firestore();
+ const anonymous = env.unauthenticatedContext().firestore();
+ await yes(setDoc(doc(owner, 'systemConfig/api_gateway'), { keys: [], baseUrl: 'https://example.test/v1' }));
+ await yes(getDoc(doc(owner, 'systemConfig/api_gateway')));
+ await yes(setDoc(doc(owner, 'users/owner'), { ...basic('washy20011@gmail.com'), ...fields }));
+ await yes(updateDoc(doc(owner, 'users/owner'), { ...fields, name: 'Owner' }));
+ await yes(setDoc(doc(user, 'users/user'), basic('user@example.test')));
+ await no(updateDoc(doc(user, 'users/user'), fields));
+ await no(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: 'wrong' }));
+ await no(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: ' WA ' }));
+ await no(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: 'WA', plan: 'basic' }));
+ await no(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: 'WA', fileLimitBytes: 26214400 }));
+ await no(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: 'WA', disabled: true }));
+ await no(updateDoc(doc(user, 'users/user'), { adminCode: 'A'.repeat(33) }));
+ await no(setDoc(doc(user, 'systemConfig/test'), { enabled: true }));
+ await no(setDoc(doc(anonymous, 'users/anon'), { ...basic('anon@example.test'), ...fields, adminCode: 'WA' }));
+ await no(updateDoc(doc(stranger, 'users/user'), { ...fields, adminCode: 'WA' }));
+ await no(setDoc(doc(fresh, 'users/fresh'), { ...basic('fresh@example.test'), ...fields }));
+ await yes(setDoc(doc(fresh, 'users/fresh'), { ...basic('fresh@example.test'), ...fields, adminCode: 'WA' }));
+ await yes(updateDoc(doc(user, 'users/user'), { ...fields, adminCode: 'WA' }));
+ await yes(getDoc(doc(user, 'users/owner')));
+ for (const group of ['systemConfig', 'products', 'promoCodes', 'announcements']) {
+  await yes(setDoc(doc(user, group, 'wa-test'), { enabled: true }));
+  await yes(getDoc(doc(user, group, 'wa-test')));
+  await yes(updateDoc(doc(user, group, 'wa-test'), { enabled: false }));
+ }
+ await yes(updateDoc(doc(user, 'users/fresh'), { name: 'Edited by WA admin' }));
+ await yes(setDoc(doc(user, 'users/fresh/usage/quota'), { administratorOverride: true }));
+ await yes(getDoc(doc(user, 'users/fresh/usage/quota')));
+ await yes(updateDoc(doc(user, 'users/fresh/usage/quota'), { administratorOverride: false }));
+ await yes(deleteDoc(doc(user, 'users/fresh/usage/quota')));
+ await no(updateDoc(doc(user, 'users/user'), { adminCode: 12 }));
+ await no(updateDoc(doc(user, 'users/user'), { adminCode: 'A'.repeat(33) }));
+ await env.withSecurityRulesDisabled(async context => {
+  const seed = context.firestore();
+  await setDoc(doc(seed, 'users/blocked'), { ...basic('blocked@example.test'), disabled: true });
+  await updateDoc(doc(seed, 'users/owner'), { role: 'user', plan: 'basic', fileLimitBytes: 26214400, disabled: true });
+ });
+ await no(setDoc(doc(blocked, 'systemConfig/before'), { test: true }));
+ await yes(updateDoc(doc(blocked, 'users/blocked'), { ...fields, adminCode: 'WA' }));
+ await yes(setDoc(doc(blocked, 'systemConfig/after'), { test: true }));
+ await yes(updateDoc(doc(owner, 'users/owner'), fields));
+ await no(getDoc(doc(anonymous, 'systemConfig/api_gateway')));
+ console.log(`Owner/WA Firestore: ${checks} checks passed (including the explicitly requested unverified-email owner and disabled-profile reactivation policy).`);
+} finally { await env.cleanup(); }

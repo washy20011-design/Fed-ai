@@ -1,0 +1,78 @@
+gemini-3-pro	Gemini 3 Pro	gemini	pro	1
+gemini-3-flash	Gemini 3 Flash	gemini	basic	1
+gemini-3.1-pro	Gemini 3.1 Pro	gemini	pro	1
+gemini-3.1-flash	Gemini 3.1 Flash	gemini	basic	1
+gemini-3.1-flash-lite	Gemini 3.1 Flash-Lite	gemini	basic	1
+gemini-3.5-flash	Gemini 3.5 Flash	gemini	basic	1
+gemini-3.5-flash-lite	Gemini 3.5 Flash-Lite	gemini	basic	1
+gemini-3.6-flash	Gemini 3.6 Flash	gemini	basic	1
+gemini-3.7-flash	Gemini 3.7 Flash	gemini	lite	1
+gemini-3.8-flash	Gemini 3.8 Flash	gemini	lite	1
+gemini-4-argon	Gemini 4 Argon	gemini	pro	1
+gemini-4-carbon	Gemini 4 Carbon	gemini	pro	1
+gemini-4-neon	Gemini 4 Neon	gemini	pro	1
+gemini-4-hydrogen	Gemini 4 Hydrogen	gemini	lite	1
+gpt-5	GPT-5	gpt	lite	1
+gpt-5-mini	GPT-5 mini	gpt	basic	1
+gpt-5-nano	GPT-5 nano	gpt	basic	1
+gpt-5-codex	GPT-5 Codex	gpt	lite	1
+gpt-5.1-instant	GPT-5.1 Instant	gpt	basic	1
+gpt-5.1-thinking	GPT-5.1 Thinking	gpt	lite	1
+gpt-5.1-codex-high	GPT-5.1 Codex High	gpt	pro	1
+gpt-5.1-codex-mini	GPT-5.1 Codex Mini	gpt	basic	1
+gpt-5.2	GPT-5.2	gpt	lite	1
+gpt-5.2-pro	GPT-5.2 Pro	gpt	pro	1
+gpt-5.3-instant	GPT-5.3 Instant	gpt	basic	1
+gpt-5.4	GPT-5.4	gpt	lite	1
+gpt-5.4-pro	GPT-5.4 Pro	gpt	pro	1
+gpt-5.4-mini	GPT-5.4 mini	gpt	basic	1
+gpt-5.4-nano	GPT-5.4 nano	gpt	basic	1
+gpt-5.5	GPT-5.5	gpt	lite	1
+gpt-5.5-pro	GPT-5.5 Pro	gpt	pro	1
+gpt-5.6-sol	GPT-5.6 Sol	gpt	basic	1
+gpt-5.6-sol-pro	GPT-5.6 Sol Pro	gpt	pro	1
+gpt-5.6-terra	GPT-5.6 Terra	gpt	lite	1
+gpt-5.6-luna	GPT-5.6 Luna	gpt	basic	1
+gpt-6-astra	GPT-6 Astra	gpt	pro	1
+gpt-6-sol	GPT-6 Sol	gpt	basic	1
+gpt-6-luna	GPT-6 Luna	gpt	basic	1
+gpt-6-cyber	GPT-6 Cyber	gpt	pro	1
+gpt-6.1-sol	GPT-6.1 Sol	gpt	lite	1
+gpt-6.1-terra	GPT-6.1 Terra	gpt	lite	1
+gpt-6.2-astra	GPT-6.2 Astra	gpt	lite	2
+gpt-6.2-astra-for-law	GPT-6.2 Astra for Law	gpt	pro	1
+gpt-6.2-sol	GPT-6.2 Sol	gpt	lite	1
+claude-opus-4	Claude Opus 4	claude	lite	1
+claude-sonnet-4	Claude Sonnet 4	claude	basic	1
+claude-opus-4.1	Claude Opus 4.1	claude	lite	1
+claude-sonnet-4.5	Claude Sonnet 4.5	claude	basic	1
+claude-haiku-4.5	Claude Haiku 4.5	claude	basic	1
+claude-opus-4.5	Claude Opus 4.5	claude	lite	1
+claude-opus-4.6	Claude Opus 4.6	claude	lite	1
+claude-sonnet-4.6	Claude Sonnet 4.6	claude	basic	1
+claude-opus-4.7	Claude Opus 4.7	claude	basic	2
+claude-opus-4.8	Claude Opus 4.8	claude	basic	2
+claude-fable-5	Claude Fable 5	claude	pro	1
+claude-mythos-5	Claude Mythos 5	claude	pro	1
+claude-sonnet-5	Claude Sonnet 5	claude	basic	1
+claude-opus-5	Claude Opus 5	claude	pro	1
+claude-fable-5.1	Claude Fable 5.1	claude	pro	1
+claude-mythos-5.1	Claude Mythos 5.1	claude	pro	1
+claude-opus-5.5	Claude Opus 5.5	claude	lite	1
+claude-sonnet-5.5	Claude Sonnet 5.5	claude	basic	1
+claude-haiku-5.5	Claude Haiku 5.5	claude	basic	1
+claude-fable-5.2	Claude Fable 5.2	claude	pro	1
+claude-mythos-5.2	Claude Mythos 5.2	claude	pro	1
+grok-4.7	Grok 4.7	grok	pro	1
+grok-4.6	Grok 4.6	grok	pro	1
+deepseek-v4.1	DeepSeek V4.1	deepseek	basic	1
+deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	deepseek	basic	1
+glm-5.3	GLM 5.3	glm	lite	1
+glm-5.3-flash	GLM 5.3 Flash	glm	basic	1
+glm-5.4	GLM 5.4	glm	pro	1
+kimi-k3.1-pro	Kimi K3.1 Pro	kimi	pro	1
+kimi-k3.1-pro-highspeed	Kimi K3.1 Pro Highspeed	kimi	pro	1
+kimi-k3	Kimi K3	kimi	lite	1
+kimi-k2.7	Kimi K2.7	kimi	basic	1
+qwen-3.8-max	Qwen 3.8 Max	qwen	pro	1
+qwen-3.7-flash	Qwen 3.7 Flash	qwen	basic	1

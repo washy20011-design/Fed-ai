@@ -1,0 +1,11 @@
+{
+  "name": "klee",
+  "short_name": "klee",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F9F8F6",
+  "theme_color": "#F9F8F6",
+  "lang": "ru"
+}

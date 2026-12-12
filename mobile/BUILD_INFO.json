@@ -1,0 +1,18 @@
+{
+  "version": "0.42.0",
+  "versionCode": 108,
+  "applicationId": "ai.fed.mobile",
+  "signerSHA256": "6cc03ca606f2efffaeb63ca218044dac7259615355e978d5394c298554eaeb73",
+  "apkSHA256": "16f70a001c6b4e571231b3afd4a14a2158d4bf26ef44f197d880a6a0263e249f",
+  "unitPassed": 614,
+  "unitFailed": 0,
+  "jsSyntaxAndGraphModules": 102,
+  "circularDependencies": 0,
+  "redesignBrowserMatrix": "light/dark at 320/390/768 px; 42px header menu; three 44px capsules; button-origin bounds; editor and X unobstructed; tap/hold/drag/release; model drum tap and fuzzy search",
+  "realFirebaseStartupPassed": true,
+  "embeddedWebAssetsVerified": 90,
+  "physicalAndroidTested": false,
+  "physicalHapticsTested": false,
+  "realPaidAPIsUsed": false,
+  "productionRulesDeployed": false
+}

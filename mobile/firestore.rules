@@ -2,56 +2,193 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signed() { return request.auth != null; }
-    function active() { return signed() && (!exists(/databases/$(database)/documents/users/$(request.auth.uid)) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('disabled', false) == false); }
+    function ownerAdminEmail() {
+      return signed() && request.auth.token.email != null && request.auth.token.email == 'washy20011@gmail.com';
+    }
+    function validAdminCode() { return request.resource.data.get('adminCode', '') == 'WA'; }
+    function selfAdminActivation(uid) {
+      return signed() && request.auth.uid == uid && ownerAdminEmail()
+        && request.resource.data.role == 'admin' && request.resource.data.plan == 'pro'
+        && request.resource.data.fileLimitBytes == 1073741824 && request.resource.data.disabled == false;
+    }
+    function hasProfile() {
+      return signed() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function active() {
+      return hasProfile() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('disabled', false) == false;
+    }
     function owner(uid) { return active() && request.auth.uid == uid; }
-    function admin() { return active() && exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin'; }
-    function promoUserUpdate(uid) {
+    function admin() {
+      return ownerAdminEmail() || (active() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin','owner']) || (active() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true);
+    }
+    function validProfile() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['email','name','role','plan','disabled','balance','fileLimitBytes','discountPercent','lastPromoCode','createdAt','updatedAt','adminCode','isAdmin','photoURL','tokenCredit'])
+        && d.keys().hasAll(['email','name','role','plan','disabled'])
+        && d.get('photoURL', '') is string && d.get('photoURL', '').size() <= 64000
+        && (d.get('photoURL', '') == '' || d.photoURL.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$'))
+        && d.get('tokenCredit', 0) is int && d.get('tokenCredit', 0) >= 0 && d.get('tokenCredit', 0) <= 1000000000000
+        && d.email is string && d.email.size() <= 320
+        && d.name is string && d.name.size() <= 120
+        && d.role in ['user','moderator','admin','owner']
+        && d.get('isAdmin', false) is bool
+        && d.plan in ['none','free','lite','basic','plus','pro','ultra','max','admin']
+        && d.get('adminCode', '') is string && d.get('adminCode', '').size() <= 32
+        && d.disabled is bool
+        && d.get('discountPercent', 0) is number && d.get('discountPercent', 0) >= 0 && d.get('discountPercent', 0) <= 100
+        && d.get('lastPromoCode', '') is string && d.get('lastPromoCode', '').size() <= 64
+        && d.get('balance', 0) is number && d.get('balance', 0) >= 0
+        && d.get('fileLimitBytes', 26214400) is int
+        && d.get('fileLimitBytes', 26214400) >= 0
+        && d.get('fileLimitBytes', 26214400) <= 1073741824;
+    }
+    function couponValid(code) {
+      let coupon = get(/databases/$(database)/documents/promoCodes/$(code)).data;
+      return code.size() >= 3 && code.size() <= 64 && coupon.enabled == true
+        && coupon.get('expiresAtMs', 9999999999999) > request.time.toMillis()
+        && coupon.get('uses', 0) < coupon.maxUses
+        && (coupon.type == 'credit' && coupon.credit is number && coupon.credit >= 0
+          || coupon.type == 'tokens' && coupon.tokens is int && coupon.tokens >= 1 && coupon.tokens <= 1000000000
+          || coupon.type == 'plan' && coupon.plan in ['none','lite','basic','plus','pro','ultra','max']
+          || coupon.type == 'discount' && coupon.percent is number && coupon.percent >= 0 && coupon.percent <= 100);
+    }
+    function promoUpdate(uid) {
       let code = request.resource.data.get('lastPromoCode', '');
       let coupon = get(/databases/$(database)/documents/promoCodes/$(code)).data;
-      return code.size() >= 3 && owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','lastPromoCode','updatedAt'])
+      return owner(uid) && couponValid(code)
         && !exists(/databases/$(database)/documents/users/$(uid)/redemptions/$(code))
         && existsAfter(/databases/$(database)/documents/users/$(uid)/redemptions/$(code))
-        && request.resource.data.balance == resource.data.get('balance', 0) + coupon.credit;
+        && getAfter(/databases/$(database)/documents/promoCodes/$(code)).data.uses == coupon.get('uses', 0) + 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balance','plan','discountPercent','lastPromoCode','updatedAt','tokenCredit'])
+        && request.resource.data.get('balance', 0) == resource.data.get('balance', 0) + (coupon.type == 'credit' ? coupon.credit : 0)
+        && request.resource.data.get('tokenCredit', 0) == resource.data.get('tokenCredit', 0) + (coupon.type == 'tokens' ? coupon.tokens : 0)
+        && request.resource.data.plan == (coupon.type == 'plan' ? coupon.plan : resource.data.plan)
+        && request.resource.data.get('discountPercent', 0) == (coupon.type == 'discount' ? coupon.percent : resource.data.get('discountPercent', 0));
+    }
+    function validUsage() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['windowUsed','weekUsed','windowStartedAt','windowResetAt','weekStartedAt','weekResetAt','updatedAt'])
+        && d.keys().hasAll(['windowUsed','weekUsed','windowStartedAt','windowResetAt','weekStartedAt','weekResetAt','updatedAt'])
+        && d.windowUsed is int && d.windowUsed >= 0 && d.windowUsed <= 9007199254740991
+        && d.weekUsed is int && d.weekUsed >= 0 && d.weekUsed <= 9007199254740991
+        && d.windowStartedAt is int && d.windowStartedAt >= 0 && d.windowStartedAt <= 9007199254740991
+        && d.windowResetAt is int && d.windowResetAt > d.windowStartedAt && d.windowResetAt <= 9007199254740991
+        && d.weekStartedAt is int && d.weekStartedAt >= 0 && d.weekStartedAt <= 9007199254740991
+        && d.weekResetAt is int && d.weekResetAt > d.weekStartedAt && d.weekResetAt <= 9007199254740991
+        && d.updatedAt is int && d.updatedAt >= 0 && d.updatedAt <= 9007199254740991;
+    }
+    function fileQuota(uid) {
+      let configured = get(/databases/$(database)/documents/users/$(uid)).data.get('fileLimitBytes', 1073741824);
+      return configured == 26214400 ? 1073741824 : (configured < 1073741824 ? configured : 1073741824);
+    }
+    function encryptedVault() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['version','kdf','iterations','cipher','salt','iv','ciphertext','updatedAt'])
+        && d.keys().hasAll(['version','kdf','iterations','cipher','salt','iv','ciphertext'])
+        && d.version == 2 && d.kdf == 'PBKDF2-SHA256'
+        && d.iterations is int && d.iterations >= 310000 && d.iterations <= 1000000
+        && d.cipher == 'AES-256-GCM'
+        && d.salt is string && d.salt.size() == 24
+        && d.iv is string && d.iv.size() == 16
+        && d.ciphertext is string && d.ciphertext.size() >= 24 && d.ciphertext.size() <= 850000;
     }
     match /users/{uid} {
       allow read: if (signed() && request.auth.uid == uid) || admin();
-      allow create: if admin() || (owner(uid) && request.resource.data.keys().hasOnly(['email','name','plan','createdAt','updatedAt']) && request.resource.data.plan == 'basic');
-      allow update: if admin() || (owner(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt'])) || promoUserUpdate(uid);
+      allow create: if validProfile() && (admin() || selfAdminActivation(uid) || (
+        signed() && request.auth.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'user'
+        && request.resource.data.get('isAdmin', false) == false
+        && request.resource.data.plan == 'none'
+        && request.resource.data.disabled == false
+        && request.resource.data.get('balance', 0) == 0 && request.resource.data.get('tokenCredit', 0) == 0
+        && request.resource.data.get('discountPercent', 0) == 0 && request.resource.data.get('lastPromoCode', '') == ''
+        && request.resource.data.get('fileLimitBytes', 1073741824) in [26214400,1073741824]
+      ));
+      allow update: if validProfile() && (admin() || selfAdminActivation(uid) || (
+        owner(uid)
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','updatedAt','photoURL','plan','email'])
+          && (request.resource.data.plan == resource.data.plan || (resource.data.plan == 'free' && request.resource.data.plan == 'none'))
+          && (request.resource.data.email == resource.data.email || request.resource.data.email == request.auth.token.email))
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['tokenCredit']) && request.resource.data.get('tokenCredit', 0) <= resource.data.get('tokenCredit', 0)))
+      ) || promoUpdate(uid));
       allow delete: if admin() && request.auth.uid != uid;
+
       match /redemptions/{code} {
         allow read: if owner(uid) || admin();
-        allow create: if owner(uid)
-          && request.resource.data.keys().hasOnly(['code','uid','credit','createdAt'])
-          && request.resource.data.uid == uid && request.resource.data.code == code
-          && get(/databases/$(database)/documents/promoCodes/$(code)).data.enabled == true
-          && get(/databases/$(database)/documents/promoCodes/$(code)).data.credit is number
-          && get(/databases/$(database)/documents/promoCodes/$(code)).data.credit >= 0
-          && request.resource.data.credit == get(/databases/$(database)/documents/promoCodes/$(code)).data.credit
-          && getAfter(/databases/$(database)/documents/promoCodes/$(code)).data.uses == get(/databases/$(database)/documents/promoCodes/$(code)).data.get('uses', 0) + 1
-          && getAfter(/databases/$(database)/documents/users/$(uid)).data.balance == get(/databases/$(database)/documents/users/$(uid)).data.get('balance', 0) + request.resource.data.credit;
+        allow create: if owner(uid) && couponValid(code)
+          && request.resource.data.keys().hasOnly(['code','uid','createdAt'])
+          && request.resource.data.code == code && request.resource.data.uid == uid
+          && getAfter(/databases/$(database)/documents/users/$(uid)).data.lastPromoCode == code
+          && getAfter(/databases/$(database)/documents/promoCodes/$(code)).data.uses == get(/databases/$(database)/documents/promoCodes/$(code)).data.get('uses', 0) + 1;
       }
-      match /settings/{document=**} { allow read, write: if owner(uid); }
-      match /{group}/{document=**} {
-        allow read, write: if (owner(uid) || admin()) && group in ['chats','projects','studio','usage','files'];
+      match /vault/{id} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid) && encryptedVault();
+      }
+      match /settings/{id} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && request.resource.data.keys().hasOnly(['theme','model','effort','mode','voice','updatedAt']);
+      }
+      match /chats/{chatId} {
+        allow read, write: if owner(uid);
+        match /messages/{messageId} { allow read, write: if owner(uid); }
+      }
+      match /projects/{projectId} {
+        allow read, write: if owner(uid);
+        match /files/{fileId} { allow read, write: if owner(uid); }
+      }
+      match /files/{fileId} {
+        allow read, delete: if owner(uid);
+        allow create, update: if owner(uid)
+          && request.resource.data.keys().hasOnly(['name','size','type','projectId','localId','createdAt','updatedAt'])
+          && request.resource.data.name is string && request.resource.data.name.size() <= 1024
+          && request.resource.data.size is int && request.resource.data.size >= 0
+          && request.resource.data.size <= fileQuota(uid);
+      }
+      match /studio/{id} { allow read, write: if owner(uid); }
+      match /usage/{id} {
+        allow read: if owner(uid) || admin();
+        allow create, update: if admin() || (owner(uid) && validUsage());
+        allow delete: if admin();
       }
     }
-    match /systemModels/{id} { allow read: if active(); allow write: if admin(); }
-    match /systemConfig/{id} { allow read: if active(); allow write: if admin(); }
-    match /announcements/{id} { allow read: if active(); allow write: if admin(); }
+    match /systemModels/{id} { allow read: if active() || admin(); allow write: if admin(); }
+    // Routing contains model IDs and key IDs only, never API secrets or GitHub PATs.
+    match /systemConfig/models_routing {
+      allow read: if active() || signed();
+      allow write: if admin();
+    }
+    match /adminConfig/{id} { allow read, write: if admin(); }
+    match /systemConfig/{id} { allow read: if (id != 'api_gateway' && active()) || admin(); allow write: if admin(); }
+    match /products/{id} { allow read: if active() || admin(); allow write: if admin(); }
+    match /announcements/{id} { allow read: if active() || admin(); allow write: if admin(); }
     match /promoCodes/{code} {
-      allow get: if active(); allow list: if admin(); allow create, delete: if admin();
-      allow update: if admin() || (active() && resource.data.enabled == true
-        && resource.data.get('uses', 0) < resource.data.maxUses
+      allow get: if active() || admin(); allow list, create, delete: if admin();
+      allow update: if admin() || (active() && couponValid(code)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uses'])
         && request.resource.data.uses == resource.data.get('uses', 0) + 1
         && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/redemptions/$(code))
-        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/redemptions/$(code)));
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/redemptions/$(code))
+        && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.lastPromoCode == code);
     }
-    match /adminAudit/{id} { allow read: if admin(); allow create: if admin() && request.resource.data.actor == request.auth.uid; allow update, delete: if false; }
     match /paymentRequests/{id} {
-      allow read: if admin() || (owner(resource.data.uid));
-      allow create: if owner(request.resource.data.uid) && request.resource.data.keys().hasOnly(['uid','plan','status','createdAt']) && request.resource.data.status == 'pending' && request.resource.data.plan in ['plus','pro'];
+      allow read: if admin() || (active() && resource.data.uid == request.auth.uid);
+      allow create: if active()
+        && request.resource.data.keys().hasOnly(['uid','productId','status','createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.productId is string
+        && request.resource.data.status == 'pending';
       allow update, delete: if admin();
     }
+    match /adminAudit/{id} {
+      allow read: if admin();
+      allow create: if admin()
+        && request.resource.data.keys().hasOnly(['actor','action','target','createdAt'])
+        && request.resource.data.actor == request.auth.uid;
+      allow update, delete: if false;
+    }
+    match /{document=**} { allow read, write: if false; }
   }
 }

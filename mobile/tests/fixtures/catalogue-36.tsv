@@ -1,0 +1,36 @@
+gemini-3.5-flash-lite	Gemini 3.5 Flash-Lite	gemini	none	1
+gemini-3.6-flash	Gemini 3.6 Flash	gemini	none	1
+gemini-3.8-flash	Gemini 3.8 Flash	gemini	none	1
+gemini-4-hydrogen	Gemini 4 Hydrogen	gemini	none	1
+gemini-4-neon	Gemini 4 Neon	gemini	plus	1
+gemini-4-argon	Gemini 4 Argon	gemini	ultra	1
+gemini-carbon	Gemini 4 Carbon	gemini	pro	1
+gpt-6-luna	GPT 6 Luna	gpt	none	1
+gpt-6-sol	GPT 6 Sol	gpt	plus	1
+gpt-6-astra	GPT 6 Astra	gpt	pro	1
+gpt-6.1-sol	GPT 6.1 Sol	gpt	plus	1
+gpt-6.1-terra	GPT 6.1 Terra	gpt	plus	1
+gpt-6.2-sol	GPT 6.2 Sol	gpt	plus	1
+gpt-6.2-astra	GPT 6.2 Astra	gpt	pro	1
+haiku-5.5	Claude Haiku 5.5	claude	none	1
+sonnet-5	Claude Sonnet 5	claude	none	1
+sonnet-5.5	Claude Sonnet 5.5	claude	none	1
+opus-5	Claude Opus 5	claude	basic	1
+opus-5.5	Claude Opus 5.5	claude	plus	1
+fable-5.1	Claude Fable 5.1	claude	ultra	1
+fable-5.2	Claude Fable 5.2	claude	pro	1
+deepseek-flash	DeepSeek Flash	deepseek	none	1
+deepseek-v4.1	DeepSeek V4.1	deepseek	basic	1
+deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	deepseek	none	1
+deepseek-r1	DeepSeek R1	deepseek	basic	1
+kimi-k2.7	Kimi K2.7	kimi	none	1
+kimi-k3	Kimi K3	kimi	none	1
+kimi-k3.1-pro	Kimi K3.1 Pro	kimi	basic	1
+kimi-k3.1-pro-highspeed	Kimi K3.1 Pro Highspeed	kimi	basic	1
+glm-5.3	GLM 5.3	glm	none	1
+glm-5.3-flash	GLM 5.3 Flash	glm	none	1
+glm-5.4	GLM 5.4	glm	basic	1
+grok-4.6	Grok 4.6	grok	none	1
+grok-4.7	Grok 4.7	grok	basic	1
+qwen-3.7-flash	Qwen 3.7 Flash	qwen	none	1
+qwen-3.8-max	Qwen 3.8 Max	qwen	basic	1

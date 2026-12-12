@@ -1,0 +1,86 @@
+{
+  "scope": "Chromium DOM parser + live HTTP via Python sandbox bridge. Not physical Android.",
+  "checks": {
+    "seen": [
+      "GET https://www.bing.com/search?q=Python%20documentation&format=rss&setlang=ru-RU&cc=ru",
+      "GET https://html.duckduckgo.com/html/?q=Python%20documentation&kl=ru-ru"
+    ],
+    "provider": "DDG GET",
+    "count": 1,
+    "url": "https://docs.python.org/",
+    "tokenBound": 202,
+    "bing": [
+      {
+        "title": "Python docs",
+        "url": "https://docs.python.org/3/",
+        "snippet": "Learn Python"
+      }
+    ],
+    "bad": [],
+    "failure": {
+      "code": "web_search_failed",
+      "rows": [
+        {
+          "provider": "Bing RSS",
+          "status": 200,
+          "outcome": "CAPTCHA / проверка посетителя",
+          "count": 0
+        },
+        {
+          "provider": "DDG GET",
+          "status": 200,
+          "outcome": "CAPTCHA / проверка посетителя",
+          "count": 0
+        },
+        {
+          "provider": "Bing HTML",
+          "status": 200,
+          "outcome": "CAPTCHA / проверка посетителя",
+          "count": 0
+        },
+        {
+          "provider": "DDG Lite POST",
+          "status": 202,
+          "outcome": "CAPTCHA / проверка посетителя",
+          "count": 0
+        },
+        {
+          "provider": "DDG HTML POST",
+          "status": 202,
+          "outcome": "CAPTCHA / проверка посетителя",
+          "count": 0
+        }
+      ]
+    }
+  },
+  "live": {
+    "ok": true,
+    "diagnostics": [
+      {
+        "provider": "Bing RSS",
+        "status": 200,
+        "outcome": "OK",
+        "count": 4
+      }
+    ],
+    "sources": [
+      {
+        "title": "Python 3.15.2 documentation",
+        "url": "https://docs.python.org/"
+      },
+      {
+        "title": "Our Documentation | Python.org",
+        "url": "https://www.python.org/doc/"
+      },
+      {
+        "title": "Welcome to Python.org",
+        "url": "https://www.python.org/"
+      },
+      {
+        "title": "The Python Tutorial — Python 3.15.2 documentation",
+        "url": "https://docs.python.org/3/tutorial/index.html"
+      }
+    ],
+    "bound": 647
+  }
+}

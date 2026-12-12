@@ -1,0 +1,12 @@
+import {readdir,readFile} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {execFileSync} from 'node:child_process';
+import {build} from 'vite';
+const files=(await readdir('www/js')).filter(n=>n.endsWith('.js')).sort().map(n=>resolve('www/js',n));
+for(const file of files)execFileSync(process.execPath,['--check',file],{stdio:'pipe'});
+const warnings=[];
+await build({configFile:false,root:'www',logLevel:'error',build:{write:false,minify:false,rollupOptions:{input:files,preserveEntrySignatures:'strict',onwarn(w,handler){if(w.code==='CIRCULAR_DEPENDENCY')warnings.push(w.message);else handler(w);}}}});
+console.log(`PASS 3838 ${files.length}/${files.length} JS syntax checks and full multi-entry ES module resolution (including unused and lazy modules)`);
+for(const warning of warnings)console.log(warning);
+console.log('Circular dependency diagnostics:',warnings.length,'; full app execution is verified separately.');
+console.log('account-switcher.js is not a project file: actual account picker is account-ui.js, dynamically imported with an isolated error boundary.');

@@ -1,0 +1,103 @@
+import { chromium, expect } from '@playwright/test';
+import { createServer } from 'vite';
+import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
+import { doc, setDoc, updateDoc, getDoc, getDocs, collection } from 'firebase/firestore';
+import assert from 'node:assert/strict';
+import { estimateTokenUsage } from '../www/js/llm.js';
+process.env.VITE_USE_EMULATORS = 'true';
+const server = await createServer({ configFile: false, root: new URL('../www', import.meta.url).pathname, logLevel: 'error', server: { host: '0.0.0.0', port: 5190, strictPort: true }, plugins: [{ name: 'local-emulator-csp', transformIndexHtml(html) { return html.replace("connect-src 'self' https:", "connect-src 'self' https: http://127.0.0.1:9099 http://127.0.0.1:8082 ws://127.0.0.1:5190"); } }] });
+let browser, environment, page;
+async function privileged(callback) { let value; await environment.withSecurityRulesDisabled(async context => { value = await callback(context); }); return value; }
+try {
+ await server.listen(); browser = await chromium.launch({ headless: true });
+ environment = await initializeTestEnvironment({ projectId: 'fed-ai-local-rules-test', firestore: { host: '127.0.0.1', port: 8082 } });
+ await privileged(async context => {
+  await setDoc(doc(context.firestore(), 'systemConfig', 'api_gateway'), { version: 1, revision: Date.now(), updatedAt: Date.now(), updatedBy: 'emulator-seed', baseUrl: 'https://part4-gateway.test/v1', keys: [{ id: 'first', key: 'synthetic-first', label: 'Private first', enabled: true }, { id: 'second', key: 'synthetic-second', label: 'Private second', enabled: true }] });
+ });
+ page = await browser.newPage({ viewport: { width: 390, height: 844 } }); const errors = []; page.on('pageerror', error => errors.push(error.message));
+ page.on('console', message => { if (message.type() === 'error' && !/net::|Firestore.*transport|Failed to load resource/.test(message.text())) console.log('BROWSER:', message.text()); });
+ await page.addInitScript(() => {
+  if (window.top !== window) return;
+  window.__authFlashes = [];
+  new MutationObserver(() => { const auth = document.getElementById('auth'); if (sessionStorage.watchBoot === 'true' && auth && !auth.classList.contains('hidden')) window.__authFlashes.push(performance.now()); }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+ });
+ let mode = 'actual'; const requests = [];
+ await page.route('https://part4-gateway.test/**', async route => {
+  const body = route.request().postData(); requests.push(body);
+  if (requests.length === 1) return route.fulfill({ status: 429, body: '' });
+  const chunks = [{ choices: [{ delta: { reasoning_content: 'Thinking' } }] }, { choices: [{ delta: { content: 'Metered answer' } }] }];
+  if (mode === 'actual') chunks.push({ choices: [], usage: { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 } });
+  const sse = chunks.map(value => 'data: ' + JSON.stringify(value) + '\n\n').join('') + (mode === 'partial' ? '' : 'data: [DONE]\n\n');
+  return route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse });
+ });
+ await page.goto('http://127.0.0.1:5190'); await page.locator('#auth').waitFor({ state: 'visible' });
+ await page.locator('#tabRegister').click(); await page.locator('#aName').fill('Part Four'); await page.locator('#aEmail').fill(`part4-${Date.now()}@example.test`); await page.locator('#aPassword').fill('Synthetic-Password-123'); await page.locator('#authSubmit').click();
+ await page.waitForFunction(() => document.querySelector('#chatScreen') && !document.querySelector('#chatScreen').classList.contains('hidden') && !document.querySelector('#chatScreen').inert);
+ const uid = await page.evaluate(async () => (await import('/js/firebase.js')).session().user.uid);
+ const readUsage = () => privileged(async context => (await getDoc(doc(context.firestore(), 'users', uid, 'usage', 'quota'))).data());
+ const setUsage = value => privileged(context => updateDoc(doc(context.firestore(), 'users', uid, 'usage', 'quota'), value));
+ const waitUsage = async expected => { await expect.poll(async () => (await readUsage())?.windowUsed).toBe(expected); await expect.poll(async () => (await readUsage())?.weekUsed).toBe(expected); };
+ async function send(text) { const before = await page.locator('.msg.assistant').count(); await page.locator('#input').fill(text); await page.locator('#btnSend').click(); await expect(page.locator('.msg.assistant')).toHaveCount(before + 1); await expect(page.locator('#btnSend')).toHaveAttribute('aria-label', 'Отправить'); await expect(page.locator('.msg.assistant').last()).toContainText('Metered answer'); }
+ await page.locator('#btnMenu').click(); await page.getByRole('button', { name: 'Настройки · API-ключи', exact: true }).click();
+ const gateway = page.locator('#layerSettings [data-testid=gateway-form]'); await expect(gateway).toContainText('Общий шлюз подключён'); assert.equal(await gateway.locator('input').count(), 0); await page.locator('#layerSettings .sheet-x').click();
+ await page.locator('#btnModel').click(); await page.locator('[data-effort-card]').click(); await page.locator('[data-effort=high]').click(); await page.locator('#layerModel .sheet-x').click();
+ const image = await page.evaluate(() => { const canvas = document.createElement('canvas'); canvas.width = 12; canvas.height = 12; return canvas.toDataURL().split(',')[1]; });
+ await page.locator('#filePhoto').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') }); await page.locator('#chips .chip img').waitFor();
+ await send('Describe this photo'); await waitUsage(60);
+ assert.equal(requests.length, 2); assert.equal(requests[0], requests[1]); const first = JSON.parse(requests[1]); assert.equal(first.stream_options.include_usage, true); assert.deepEqual(first.thinking, {type:'enabled',budget_tokens:8192}); assert.ok(first.messages.at(-1).content.some(part => part.type === 'image_url'));
+ const receiptCount = await privileged(async context => (await getDocs(collection(context.firestore(), 'users', uid, 'usage'))).docs.filter(row => row.id.startsWith('event_')).length); assert.equal(receiptCount, 1);
+ const recovery = await page.evaluate(async uid => {
+  const quota = new (await import('/js/key-engine.js')).TokenQuotaTracker(uid, () => import('/js/firebase.js'));
+  const ticket = await quota.begin('claude-opus-4.8'); quota.dispose();
+  const row = { ticket, totalTokens: 10 }; await (await import('/js/db.js')).putRecord(uid, 'settings', 'charge_' + ticket.id, row, { cloud: false }); return row;
+ }, uid);
+ mode = 'estimate'; await send('Fallback accounting'); let estimated = estimateTokenUsage(JSON.parse(requests.at(-1)), 'ThinkingMetered answer').total_tokens; let expected = 80 + estimated * 2; await waitUsage(expected);
+ assert.equal(await page.evaluate(async ({ uid, recovery }) => (await import('/js/db.js')).getRecord(uid, 'settings', 'charge_' + recovery.ticket.id), { uid, recovery }), null);
+ // A crash after enqueue/before cleanup can leave the same recovery row: replay must not charge twice.
+ await page.evaluate(async ({ uid, recovery }) => (await import('/js/db.js')).putRecord(uid, 'settings', 'charge_' + recovery.ticket.id, recovery, { cloud: false }), { uid, recovery });
+ mode = 'partial'; const beforePartialRequests = requests.length; await send('Partial response'); await expect(page.locator('.msg.assistant').last()).toContainText('поток прервался'); assert.equal(requests.length, beforePartialRequests + 1);
+ expected += estimateTokenUsage(JSON.parse(requests.at(-1)), 'ThinkingMetered answer').total_tokens * 2; await waitUsage(expected);
+ const saved = await page.evaluate(async uid => { const repository = new (await import('/js/chat.js')).ChatRepository(uid, { authorize: () => {} }); const snapshot = (await import('/js/store.js')).readUiSnapshot(uid); return (await repository.load(snapshot.chatId)).messages.at(-1); }, uid);
+ assert.equal(saved.accounting.source, 'estimate'); assert.ok(saved.accounting.chargedTokens > 0); assert.equal(saved.status, 'error');
+ await setUsage({ windowUsed: 100000 }); await expect(page.locator('#tokenStrip')).toContainText('Всего потрачено'); const beforeBlocked = requests.length;
+ await page.locator('#input').fill('Blocked request'); await page.locator('#btnSend').click(); await expect(page.locator('#input')).toHaveValue('Blocked request'); await page.waitForTimeout(250); assert.equal(requests.length, beforeBlocked);
+ await privileged(context => updateDoc(doc(context.firestore(), 'users', uid), { role: 'admin', plan: 'lite' }));
+ await expect(page.locator('#sideAdmin')).not.toHaveClass(/hidden/);
+ await page.evaluate(async () => { const api = await import('/js/firebase.js'); await api.requireAdmin(api.session().user.uid); });
+ await page.locator('#btnMenu').click(); await page.locator('#sideAdmin').click(); await expect(page.locator('[data-testid=admin-quota-options]')).toBeVisible();
+ const adminGateway = page.locator('#paneAdmin [data-testid=gateway-form]');
+ await adminGateway.locator('[name=apiKey]').nth(1).fill('synthetic-second-edited'); await adminGateway.getByRole('button', { name: 'Сохранить', exact: true }).click(); await expect(adminGateway.getByRole('status')).toContainText('Общий шлюз опубликован');
+ await page.locator('#segUsers').click(); await page.locator('#paneUsers input.local-search').fill('uid:' + uid); await expect(page.locator('#adminUserList .row')).toHaveCount(1); await page.locator('#adminUserList .row').click();
+ await expect(page.locator('#layerUserEditor select').nth(1).locator('option[value=lite]')).toHaveCount(1);
+ await page.locator('#layerUserEditor select').nth(1).selectOption('lite'); await page.locator('#layerUserEditor').getByRole('button', { name: 'Сохранить', exact: true }).click(); await expect(page.locator('#layerUserEditor')).toHaveCount(0); await page.locator('#segAdmin').click();
+ await page.getByRole('button', { name: 'Мои лимиты токенов', exact: true }).click();
+ page.once('dialog', dialog => dialog.accept()); await page.getByRole('button', { name: 'Сбросить оба лимита', exact: true }).click(); await waitUsage(0);
+ await page.locator('#layerAdminQuota [name=windowUsed]').fill('123'); await page.locator('#layerAdminQuota [name=weekUsed]').fill('456'); await page.getByRole('button', { name: 'Сохранить лимиты', exact: true }).click();
+ await expect.poll(async () => (await readUsage()).windowUsed).toBe(123); await expect.poll(async () => (await readUsage()).weekUsed).toBe(456); await page.locator('#layerAdminQuota .sheet-x').click();
+ await page.locator('[name=adminPreviewPlan]').selectOption('basic'); await page.getByRole('button', { name: 'Применить режим проверки', exact: true }).click(); await expect(page.locator('[data-testid=admin-quota-options] [role=status]')).toContainText('Применено'); await page.locator('#adminClose').click();
+ await page.locator('#btnModel').click(); await expect(page.locator('#paneQuick')).toContainText('Fable 5.2'); await expect(page.locator('#paneQuick [data-model-id="claude-fable-5.2"]')).toHaveAttribute('aria-disabled','true'); await expect(page.locator('#paneQuick [data-model-id]')).toHaveCount(4); await page.locator('#layerModel .sheet-x').click();
+ await page.locator('#btnMenu').click(); await page.locator('#sideAdmin').click(); await page.locator('[name=adminBypass]').check(); await page.getByRole('button', { name: 'Применить режим проверки', exact: true }).click(); await expect(page.locator('[data-testid=admin-quota-options] [role=status]')).toContainText('Применено'); await page.locator('#adminClose').click();
+ await page.locator('#btnModel').click(); await expect(page.locator('#paneQuick')).toContainText('Fable 5.2'); await page.locator('#paneQuick [data-model-id="claude-fable-5.2"]').click(); mode = 'actual'; await send('Bypass test');
+ assert.equal((await readUsage()).windowUsed, 123); assert.equal((await readUsage()).weekUsed, 456);
+ await page.locator('#btnMenu').click(); await page.locator('#sideAdmin').click(); await page.locator('[name=adminBypass]').uncheck(); await page.locator('[name=adminPreviewPlan]').selectOption('lite'); await page.getByRole('button', { name: 'Применить режим проверки', exact: true }).click(); await expect(page.locator('[data-testid=admin-quota-options] [role=status]')).toContainText('Применено'); await page.locator('#adminClose').click();
+ await page.locator('#btnModel').click(); await page.locator('[data-other-models]').click(); await page.locator('[name=modelSearch]').fill('gpt-6.2-astra'); await page.locator('#paneOther [data-model-id="gpt-6.2-astra"]').click(); await send('Lite multiplier');
+ await expect.poll(async () => (await readUsage()).windowUsed).toBe(183); await expect.poll(async () => (await readUsage()).weekUsed).toBe(516);
+ const profilePlan = await privileged(async context => (await getDoc(doc(context.firestore(), 'users', uid))).data().plan); assert.equal(profilePlan, 'lite');
+ const chatId = await page.evaluate(async uid => (await import('/js/store.js')).readUiSnapshot(uid).chatId, uid); const messageCount = await page.locator('.msg').count();
+ await page.evaluate(() => { sessionStorage.watchBoot = 'true'; }); await page.route('http://127.0.0.1:8082/**', route => route.abort()); await page.route('http://127.0.0.1:9099/**', route => route.abort());
+ await page.reload(); await expect(page.locator('#chatScreen')).toBeVisible(); await expect(page.locator('.msg')).toHaveCount(messageCount); await expect(page.locator('#bootSessionStatus')).toHaveCount(0, { timeout: 15000 });
+ assert.deepEqual(await page.evaluate(() => window.__authFlashes), []); assert.equal(await page.evaluate(async uid => (await import('/js/store.js')).readUiSnapshot(uid).chatId, uid), chatId);
+ await page.unroute('http://127.0.0.1:8082/**'); await page.unroute('http://127.0.0.1:9099/**');
+ await page.reload(); await expect(page.locator('#bootSessionStatus')).toHaveCount(0); await expect(page.locator('.msg')).toHaveCount(messageCount);
+ await page.locator('#modeSwitch [data-mode=studio]').click(); await page.locator('#studioInput').fill('Studio accounting'); await page.locator('#studioSend').click(); await expect(page.locator('#agentLog')).toContainText('Metered answer'); await expect(page.locator('#agentStatus')).toBeHidden();
+ assert.equal(JSON.parse(requests.at(-1)).stream_options.include_usage, true); assert.equal(JSON.parse(requests.at(-1)).reasoning_effort, 'high');
+ await page.locator('#studioBack').click();
+ const cosmetic = await browser.newPage(); await cosmetic.addInitScript(snapshot => localStorage.setItem('fed-ai-session-snapshot-v1', JSON.stringify(snapshot)), { uid: 'no-sdk-user', email: 'cosmetic@example.test', name: 'Cosmetic', role: 'admin', plan: 'pro', disabled: false, updatedAt: Date.now() });
+ await cosmetic.goto('http://127.0.0.1:5190'); await expect(cosmetic.locator('#bootSessionStatus')).toBeVisible(); await expect(cosmetic.locator('#auth')).toBeHidden(); assert.equal(await cosmetic.locator('#chatScreen').evaluate(node => node.inert), true);
+ assert.equal(await cosmetic.evaluate(async () => { try { (await import('/js/firebase.js')).requireUser('no-sdk-user'); return false; } catch { return true; } }), true);
+ await cosmetic.getByRole('button', { name: 'Войти заново', exact: true }).click(); await expect(cosmetic.locator('#auth')).toBeVisible(); await cosmetic.close();
+ await privileged(context => updateDoc(doc(context.firestore(), 'users', uid), { role: 'user', disabled: true })); await expect(page.locator('#auth')).toBeVisible(); assert.equal(await page.locator('.msg').count(), 0);
+ assert.equal(await page.evaluate(() => localStorage.getItem('fed-ai-session-snapshot-v1')), null);
+ assert.deepEqual(errors, []);
+ console.log('PASS full app Part4: shared status-only UI; image/429 identical retry; include_usage/high effort; API/fallback/partial accounting; one receipt and both weighted counters; preflight blocking; admin reset/edit/preview/bypass; Lite ×2; persisted last chat; offline reload without auth flash; Studio metering; cosmetic cache cannot authorize; disabled profile cleanup.');
+} catch (error) { console.log('FAIL DEBUG', await page?.locator('body').innerText()); throw error; } finally { await browser?.close(); await environment?.cleanup(); await server.close(); delete process.env.VITE_USE_EMULATORS; }

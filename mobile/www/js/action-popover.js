@@ -1,0 +1,13 @@
+// Body-level popover stays outside message paint containment and scroll clipping.
+export function createActionPopover(anchor,entries,{onError=()=>{},onClose=()=>{}}={}){
+ const menu=document.createElement('div');menu.className='answer-popover klee-liquid-glass';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Действия с сообщением');
+ let closed=false;const previous=anchor.getAttribute('aria-expanded');anchor.setAttribute('aria-expanded','true');
+ function close(focus=false){if(closed)return;closed=true;menu.remove();document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',key,true);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('resize',resize);window.removeEventListener('scroll',scroll,true);if(previous===null)anchor.removeAttribute('aria-expanded');else anchor.setAttribute('aria-expanded',previous);if(focus&&anchor.isConnected)anchor.focus({preventScroll:true});onClose();}
+ function outside(e){if(!menu.contains(e.target)&&!anchor.contains(e.target))close();}
+ function key(e){if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close(true);}else if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();const buttons=[...menu.querySelectorAll('button')],i=buttons.indexOf(document.activeElement),n=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length;buttons[n]?.focus();}}
+ function visibility(){if(document.hidden)close();}function resize(){close();}function scroll(e){if(!menu.contains(e.target))close();}
+ for(const entry of entries){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.textContent=entry.label;if(entry.danger)button.className='is-danger';button.onclick=()=>{close();void Promise.resolve().then(entry.run).catch(onError);};menu.append(button);}
+ document.body.append(menu);const box=anchor.getBoundingClientRect(),rect=menu.getBoundingClientRect(),v=window.visualViewport,top=v?.offsetTop||0,left=v?.offsetLeft||0,width=v?.width||innerWidth,height=v?.height||innerHeight;
+ menu.style.left=Math.max(left+8,Math.min(box.right-rect.width,left+width-rect.width-8))+'px';menu.style.top=Math.max(top+8,Math.min(box.bottom+6+rect.height>top+height?box.top-rect.height-6:box.bottom+6,top+height-rect.height-8))+'px';
+ document.addEventListener('pointerdown',outside,true);document.addEventListener('keydown',key,true);document.addEventListener('visibilitychange',visibility);window.addEventListener('resize',resize);window.addEventListener('scroll',scroll,true);menu.querySelector('button')?.focus({preventScroll:true});return {close};
+}

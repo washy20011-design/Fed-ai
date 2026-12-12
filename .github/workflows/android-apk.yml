@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
       - uses: actions/setup-java@v4
@@ -52,10 +52,16 @@ jobs:
         run: npx --yes firebase-tools@13.35.1 emulators:exec --only firestore --project fed-ai-rules-test 'node tests/firestore-rules.integration.mjs'
       - run: npm run build
       - run: npx cap sync android
+      # CI has its own disposable debug certificate. Use the signed GitHub Release
+      # APK for updates compatible with the existing klee installation.
+      - name: Create CI-only debug signing key
+        run: |
+          mkdir -p "$HOME/.android"
+          keytool -genkeypair -noprompt -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=CI Debug,O=klee,C=US" -keyalg RSA -keysize 2048 -validity 3650
       - run: chmod +x android/gradlew && cd android && ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: Fed-AI-debug-APK
+          name: klee-CI-debug-APK-not-release-signature
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

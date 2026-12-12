@@ -1,0 +1,6 @@
+/* Local font licenses are also packaged in APK assets/public/font-licenses/. */
+@font-face{font-family:'Inter';src:url('./fonts/Inter-variable.ttf') format('truetype');font-style:normal;font-weight:100 900;font-display:swap}
+@font-face{font-family:'JetBrains Mono';src:url('./fonts/JetBrainsMono-variable.ttf') format('truetype');font-style:normal;font-weight:100 800;font-display:swap}
+:root{--sans:'Google Sans Text','Google Sans','Inter',-apple-system,BlinkMacSystemFont,'Roboto',sans-serif;--mono:'JetBrains Mono','Fira Code','Roboto Mono',monospace}
+html,body,.msg-bubble,input,textarea,button{font-family:var(--sans)}
+pre,code,.mono,.editor-ta,.editor-hl{font-family:var(--mono)}

@@ -1,0 +1,4 @@
+// Heavy syntax support is requested only for an explicitly opened editor file.
+let library;const pending=new WeakMap();
+export function clearEditorHighlight(pre){clearTimeout(pending.get(pre));pending.delete(pre);}
+export function highlightEditor(pre,textarea,path){clearEditorHighlight(pre);const text=textarea.value;pre.textContent=text;if(text.length>180000)return;pending.set(pre,setTimeout(async()=>{pending.delete(pre);try{const hl=(await (library??=import('highlight.js/lib/common'))).default;if(!pre.isConnected||textarea.value!==text)return;const ext=path.split('.').at(-1).toLowerCase(),lang=({js:'javascript',mjs:'javascript',jsx:'javascript',ts:'typescript',tsx:'typescript',py:'python',sh:'bash',html:'xml',svg:'xml',yml:'yaml',md:'markdown',kt:'kotlin',h:'cpp'})[ext]||ext;pre.innerHTML=hl.getLanguage(lang)?hl.highlight(text,{language:lang,ignoreIllegals:true}).value:hl.highlightAuto(text).value;}catch{pre.textContent=textarea.value;}},120));}

@@ -1,0 +1,40 @@
+import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
+import { doc, setDoc, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { readFileSync } from 'node:fs';
+import { createDefaultModelsRouting } from '../www/js/config.js';
+const env = await initializeTestEnvironment({ projectId:'fed-ai-local-rules-test', firestore:{ host:'127.0.0.1', port:8082, rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8') } });
+let checks=0; const yes=async value=>{ await assertSucceeds(value); checks++; }, no=async value=>{ await assertFails(value); checks++; };
+const profile=(email,role='user',disabled=false)=>({ email,name:'Test',role,plan:role==='admin'?'pro':'basic',disabled,balance:0,fileLimitBytes:role==='admin'?1073741824:26214400 });
+try {
+ await env.clearFirestore();
+ await env.withSecurityRulesDisabled(async context=>{
+  const db=context.firestore();
+  await setDoc(doc(db,'users/admin'),profile('admin@example.test','admin'));
+  await setDoc(doc(db,'users/reader'),profile('reader@example.test'));
+  await setDoc(doc(db,'users/blocked'),profile('blocked@example.test','user',true));
+ });
+ const client=uid=>env.authenticatedContext(uid,{email:uid+'@example.test'}).firestore();
+ const admin=client('admin'),reader=client('reader'),blocked=client('blocked'),unprofiled=client('unprofiled'),anonymous=env.unauthenticatedContext().firestore();
+ const owner=env.authenticatedContext('owner',{email:'washy20011@gmail.com'}).firestore();
+ const config=createDefaultModelsRouting();
+ await yes(setDoc(doc(admin,'systemConfig/models_routing'),config));
+ await yes(getDoc(doc(reader,'systemConfig/models_routing')));
+ await yes(getDoc(doc(blocked,'systemConfig/models_routing')));
+ await yes(getDoc(doc(unprofiled,'systemConfig/models_routing')));
+ await no(getDoc(doc(anonymous,'systemConfig/models_routing')));
+ await no(setDoc(doc(reader,'systemConfig/models_routing'),config));
+ await no(updateDoc(doc(blocked,'systemConfig/models_routing'),{updatedAt:100}));
+ await no(updateDoc(doc(unprofiled,'systemConfig/models_routing'),{updatedAt:100}));
+ await no(deleteDoc(doc(reader,'systemConfig/models_routing')));
+ await yes(updateDoc(doc(admin,'systemConfig/models_routing'),{models:{'gemini-4-neon':{enabled:false,keyId:'key_173'}},updatedAt:100}));
+ await yes(updateDoc(doc(owner,'systemConfig/models_routing'),{updatedAt:101}));
+ await yes(setDoc(doc(admin,'systemConfig/api_gateway'),{keys:['synthetic-only']}));
+ await no(getDoc(doc(blocked,'systemConfig/api_gateway')));
+ await no(getDoc(doc(unprofiled,'systemConfig/api_gateway')));
+ await no(getDoc(doc(anonymous,'systemConfig/api_gateway')));
+ await yes(getDoc(doc(reader,'systemConfig/api_gateway')));
+ await no(setDoc(doc(reader,'systemConfig/api_gateway'),{keys:[]}));
+ await yes(deleteDoc(doc(admin,'systemConfig/models_routing')));
+ await yes(setDoc(doc(owner,'systemConfig/models_routing'),config));
+ console.log(`Catalogue Part1 Rules: ${checks} checks passed; signed-only read is scoped to models_routing, not gateway secrets.`);
+} finally { await env.cleanup(); }

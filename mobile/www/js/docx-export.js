@@ -1,0 +1,48 @@
+// This entire module (including ZIP) is loaded only after an explicit export click.
+import {zipSync,strToU8} from 'fflate';
+import {lexer} from 'marked';
+import {saveExport} from './download.js';
+export const DOCX_MIME='application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+export function xmlText(value){return String(value??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,'').replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g,'�').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');}
+function run(text,properties=''){const parts=String(text??'').split('\n');return '<w:r>'+ (properties?'<w:rPr>'+properties+'</w:rPr>':'')+parts.map((line,i)=>(i?'<w:br/>':'')+'<w:t xml:space="preserve">'+xmlText(line)+'</w:t>').join('')+'</w:r>';}
+function inlines(tokens=[],properties=''){
+ return tokens.map(token=>{if(token.type==='br')return '<w:r><w:br/></w:r>';if(token.type==='strong')return inlines(token.tokens,properties+'<w:b/>');if(token.type==='em')return inlines(token.tokens,properties+'<w:i/>');if(token.type==='del')return inlines(token.tokens,properties+'<w:strike/>');if(token.type==='codespan')return run(token.text,properties+'<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:shd w:fill="F2F1EC"/>');if(token.type==='image')return run('[Изображение: '+(token.text||'')+']',properties);if(token.tokens)return inlines(token.tokens,properties);return run(token.text??token.raw??'',properties);}).join('');
+}
+function paragraph(body,style='',extra=''){return '<w:p>'+((style||extra)?'<w:pPr>'+(style?'<w:pStyle w:val="'+style+'"/>':'')+extra+'</w:pPr>':'')+body+'</w:p>';}
+export function tableXml(rows){
+ if(!Array.isArray(rows)||!rows.length)return '';const columns=Math.max(...rows.map(row=>row.length));if(columns>80||rows.length>2001||columns*rows.length>40000)throw new Error('Таблица слишком велика для экспорта (до 2000 строк и 80 столбцов)');
+ const width=Math.max(400,Math.floor(9300/Math.max(1,columns))),borders=['top','left','bottom','right','insideH','insideV'].map(side=>'<w:'+side+' w:val="single" w:sz="4" w:color="B8B6AD"/>').join('');
+ return '<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/><w:tblBorders>'+borders+'</w:tblBorders><w:tblCellMar><w:top w:w="90" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="90" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>'+Array.from({length:columns},()=>'<w:gridCol w:w="'+width+'"/>').join('')+'</w:tblGrid>'+rows.map((row,i)=>'<w:tr>'+(i===0?'<w:trPr><w:tblHeader/></w:trPr>':'')+Array.from({length:columns},(_,j)=>'<w:tc><w:tcPr><w:tcW w:w="'+width+'" w:type="dxa"/>'+(i===0?'<w:shd w:fill="F2F1EC"/>':'')+'</w:tcPr>'+paragraph(typeof row[j]==='object'&&row[j]?.tokens?inlines(row[j].tokens,i===0?'<w:b/>':''):run(row[j]??'',i===0?'<w:b/>':''))+'</w:tc>').join('')+'</w:tr>').join('')+'</w:tbl>'+paragraph('');
+}
+const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Arial"/><w:sz w:val="22"/><w:lang w:val="ru-RU"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>'+[1,2,3].map(n=>'<w:style w:type="paragraph" w:styleId="Heading'+n+'"><w:name w:val="heading '+n+'"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="'+(n-1)+'"/></w:pPr><w:rPr><w:b/><w:sz w:val="'+(34-n*4)+'"/></w:rPr></w:style>').join('')+'<w:style w:type="paragraph" w:styleId="Code"><w:name w:val="Code"/><w:pPr><w:shd w:fill="F2F1EC"/><w:spacing w:after="60"/></w:pPr><w:rPr><w:rFonts w:ascii="Consolas" w:hAnsi="Consolas"/><w:sz w:val="19"/></w:rPr></w:style></w:styles>';
+function packageDocx(body,numberings=[]){
+ const ns='http://schemas.openxmlformats.org/wordprocessingml/2006/main',document='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="'+ns+'"><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567"/></w:sectPr></w:body></w:document>';
+ const numbering='<w:numbering xmlns:w="'+ns+'">'+numberings.map((item,i)=>'<w:abstractNum w:abstractNumId="'+i+'">'+Array.from({length:9},(_,level)=>'<w:lvl w:ilvl="'+level+'"><w:start w:val="'+item.start+'"/><w:numFmt w:val="'+(item.ordered?'decimal':'bullet')+'"/><w:lvlText w:val="'+(item.ordered?'%'+(level+1)+'.':'•')+'"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="'+(720+level*360)+'"/></w:tabs><w:ind w:left="'+(720+level*360)+'" w:hanging="360"/></w:pPr></w:lvl>').join('')+'</w:abstractNum><w:num w:numId="'+(i+1)+'"><w:abstractNumId w:val="'+i+'"/></w:num>').join('')+'</w:numbering>';
+ const files={
+ '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>',
+ '_rels/.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+ 'word/document.xml':document,'word/styles.xml':styles,'word/numbering.xml':numbering,
+ 'word/_rels/document.xml.rels':'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>'};
+ return new Blob([zipSync(Object.fromEntries(Object.entries(files).map(([key,value])=>[key,strToU8(value)])),{level:6})],{type:DOCX_MIME});
+}
+function quizBody(spec){let body=paragraph(run(spec.title||'Тест'),'Heading1');for(const [i,q]of spec.questions.entries()){body+=paragraph(run((i+1)+'. '+q.question),'Heading2');for(const [n,option]of (q.options||[]).entries())body+=paragraph(run(String.fromCharCode(65+n)+'. '+option));if(q.type==='open')body+=paragraph(run('Ответ: ________________________________________'));}if(spec.mode!=='poll'){body+=paragraph('<w:r><w:br w:type="page"/></w:r>')+paragraph(run('Ключи ответов'),'Heading1');for(const [i,q]of spec.questions.entries()){const answer=q.type==='open'?q.correct:(Array.isArray(q.correct)?q.correct:[q.correct]).map(n=>String.fromCharCode(65+n)+'. '+q.options[n]).join('; ');body+=paragraph(run((i+1)+'. '+answer));if(q.explanation)body+=paragraph(run(q.explanation));}}return body;}
+export function docxFromQuiz(spec){return packageDocx(quizBody(spec));}
+export function docxFromTable(rows,{title='Таблица'}={}){return packageDocx(paragraph(run(title),'Heading1')+tableXml(rows));}
+export function docxFromMarkdown(markdown,{title=''}={}){
+ if(String(markdown).length>4*1024*1024)throw new Error('Документ больше 4 МиБ; экспортируйте отдельные таблицы');const numberings=[];
+ function blocks(tokens,depth=0){if(depth>20)throw new Error('Слишком большая вложенность документа');return tokens.map(token=>{
+  if(token.type==='heading')return paragraph(inlines(token.tokens),'Heading'+Math.min(3,token.depth));
+  if(token.type==='paragraph'||token.type==='text')return paragraph(token.tokens?inlines(token.tokens):run(token.text));
+  if(token.type==='table')return tableXml([token.header,...token.rows]);
+  if(token.type==='list'){const id=numberings.push({ordered:!!token.ordered,start:Number.isInteger(token.start)&&token.start>0?token.start:1});return token.items.map(item=>{const nested=item.tokens.filter(t=>t.type==='list'),plain=item.tokens.filter(t=>t.type!=='list');return paragraph(inlines(plain.flatMap(t=>t.tokens||[{type:'text',text:t.text||''}])),'','<w:numPr><w:ilvl w:val="'+Math.min(8,depth)+'"/><w:numId w:val="'+id+'"/></w:numPr>')+blocks(nested,depth+1);}).join('');}
+  if(token.type==='blockquote')return blocks(token.tokens,depth+1);
+  if(token.type==='code'){if(token.lang==='klee-quiz'){try{const spec=JSON.parse(token.text);if(Array.isArray(spec.questions))return quizBody(spec);}catch{}}return paragraph(run(token.text),'Code');}
+  if(token.type==='hr')return paragraph(run('────────────────'));
+  if(token.type==='html')return paragraph(run(token.text.replace(/<[^>]*>/g,'')));
+  if(token.type==='space'||token.type==='def')return '';return paragraph(run(token.text||token.raw||''));
+ }).join('');}
+ const body=(title?paragraph(run(title),'Heading1'):'')+blocks(lexer(String(markdown??''),{gfm:true,breaks:true}));return packageDocx(body,numberings);
+}
+export async function exportAnswerDocx(markdown,name='Ответ klee'){await saveExport(docxFromMarkdown(markdown),name,'docx');}
+export async function exportTableDocx(rows,name='Таблица'){await saveExport(docxFromTable(rows,{title:name}),name,'docx');}
+export async function exportQuizDocx(spec){await saveExport(docxFromQuiz(spec),spec.title||'Тест','docx');}

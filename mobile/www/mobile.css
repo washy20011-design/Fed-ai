@@ -1,0 +1,455 @@
+/* WebView integration styles; preserve the established palette and motion. */
+:root[data-theme=dark]{--bg:#191919;--card:#242424;--soft:#30302f;--soft2:#393937;--line:#41413e;--ink:#eeede8;--muted:#aaa8a0;--accent-soft:#462c23;--shadow:0 10px 30px #0003}
+#toasts{top:calc(env(safe-area-inset-top) + 12px);bottom:auto;left:12px;right:12px;align-items:center;pointer-events:none;z-index:1000}
+#toasts .toast{border-radius:24px;max-width:720px;white-space:pre-line}
+.send{width:36px;height:36px;flex-shrink:0}.modelpill{min-width:0;flex-shrink:1}.modelpill .eff{flex-shrink:0}.composerRow .spacer{min-width:0}
+.message-actions,.key-actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:8px}.message-actions .mini{font-size:12px}.key-card{border-top:1px solid var(--line);padding:14px 0}.key-card .btn{font-size:12px;padding:8px}.key-card p{overflow-wrap:anywhere}
+.check-label{display:flex;gap:9px;align-items:center;padding:10px 0}.check-label input{width:auto}.authfield select{width:100%;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.thinking{background:var(--soft);border-radius:14px;padding:10px 14px;margin:8px 0;font-size:13px;color:var(--muted)}.thinking-body{white-space:pre-wrap;max-height:40vh;overflow:auto;padding-top:8px}.code-actions{display:flex;gap:8px;margin-bottom:8px}.message-actions button:disabled,button:disabled{opacity:.45;cursor:not-allowed}
+#chips{flex-wrap:nowrap;overflow-x:auto}#chips .chip{flex-shrink:0}#chips .chip img{width:48px;height:48px}#chips .chip b{max-width:160px}
+.local-search{border:1px solid var(--line);border-radius:12px;padding:9px 12px;background:var(--soft);margin:8px 0}.local-file-row{display:flex;gap:8px;align-items:center;padding:8px 0}.local-file-row .grow{flex:1;overflow-wrap:anywhere}.local-file-row input{width:auto}
+.editor-ta{color:var(--sink,var(--ink))}.authcard .btn{margin-top:8px}.small-actions{display:flex;gap:6px;flex-wrap:wrap}.local-warning{font-size:12px;color:var(--muted);padding:8px 12px}.key-actions button,.small-actions button{padding:7px 9px;background:var(--soft);border-radius:9px;font-size:12px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.import-pulse{animation:pulse 1.2s infinite;opacity:.7}
+
+.msg[data-rating="1"] .message-actions button:nth-last-child(2),.msg[data-rating="-1"] .message-actions button:last-child{background:var(--accent-soft);color:var(--accent)}
+
+/* Gateway fields use the original palette and sheet motion. */
+.gateway-card{min-width:0}.gateway-card .authfield{min-width:0}
+.gateway-card input:not([type=checkbox]){width:100%;max-width:100%;box-sizing:border-box}
+.gateway-key-list{min-width:0}.gateway-key-list .key-card:first-child{margin-top:8px}
+.gateway-card .key-actions{align-items:center}.gateway-card [hidden]{display:none!important}
+.gateway-card [role=status]{overflow-wrap:anywhere;min-height:1.4em}
+#layerSettings details>summary{cursor:pointer;color:var(--muted);padding:8px 0}
+#paneQuick [data-model-id]{width:100%;text-align:left;min-height:64px}
+#paneQuick [data-model-id] .grow{min-width:0}
+#paneQuick [data-model-id] .title{overflow-wrap:anywhere}
+#paneQuick [data-model-id][aria-pressed=true] .right{color:var(--accent)}
+
+/* Model sheet: safe-area and compact viewport adjustments. */
+@media(max-width:480px){
+ #layerModel .sheet-body{padding:6px 12px calc(16px + env(safe-area-inset-bottom))!important}
+ #layerModel .model-choice{min-height:80px;padding:12px 14px}
+ .model-choice-title{font-size:15px}.model-description{font-size:12px}
+ .model-link-card{min-height:52px;padding:14px}.model-quota-note{margin:9px 6px 14px}
+ .gateway-card .key-actions>button{min-height:44px;flex:1 1 auto}
+}
+@media(max-height:580px){#layerModel .sheet{max-height:95dvh}#layerModel .sheet-body{padding-bottom:12px}}
+
+/* Part 3: compact family/search and PAT controls, safe for narrow WebViews. */
+@media(max-width:480px){
+ .model-family-tabs{gap:5px;flex-wrap:nowrap}.model-family-tab{flex:1 1 0;min-width:0;padding:9px 7px;font-size:12px;min-height:44px}
+ .model-filter-tools{padding:0 2px 10px}.model-search-label input{font-size:16px}
+ .github-card .key-actions>button{min-height:44px;flex:1 1 auto}.github-card .btn.primary{width:100%;min-height:44px;white-space:normal}
+ .github-card .authfield input{font-size:16px}.app-brand-logo{width:104px;height:104px;border-radius:20px}
+}
+@media(max-height:620px){.app-brand-logo{width:72px;height:72px;border-radius:15px}}
+
+/* Per-key providers: retain the same grid at narrow WebView widths and with keyboard open. */
+@media(max-width:480px){
+ #admin .admin-scroll{padding-left:12px;padding-right:12px}
+ #admin .card{padding:12px}
+ #admin .routing-actions,#admin .key-actions,.gateway-card .gateway-actions,.gateway-card .key-actions{gap:10px}
+ #admin .routing-model-row{padding:12px;gap:8px}
+ #admin .routing-model-top{gap:10px}
+ #admin .routing-model-info{min-width:0;overflow-wrap:anywhere}
+ #admin .model-family-tabs{display:flex;flex-wrap:wrap;gap:6px}
+ #admin .model-family-tabs>button{flex:1 1 calc(50% - 3px);min-width:0;min-height:42px;padding:10px}
+ .gateway-card .key-card{padding:14px;margin-bottom:14px}
+ .gateway-card .form-field{gap:6px;margin-bottom:14px}
+ #admin input:not([type=checkbox]):not([type=radio]),#admin select,.gateway-card .form-field input{font-size:16px}
+}
+@media(max-width:359px){
+ :is(#admin,[id^=layerAdmin],#layerUserEditor) :is(.key-actions,.routing-actions,.gateway-actions)>button,.gateway-card :is(.key-actions,.gateway-actions)>button{flex-basis:100%;min-width:0;width:100%}
+}
+
+/* klee Part 2: compact editors at 320px; keep the model sheet keyboard-safe. */
+@media(max-width:480px){
+ .quick-model-header{align-items:flex-start;gap:8px}
+ .quick-model-customize{font-size:12px;max-width:100%;min-height:44px;padding:9px 10px}
+ .quick-model-editor,.admin-quick-models{padding:12px;border-radius:14px}
+ .quick-model-grid{grid-template-columns:minmax(0,1fr);gap:0}
+ .quick-model-editor select,.admin-quick-models select{font-size:16px;min-height:44px}
+ #paneOther .model-family-tabs{flex-wrap:wrap;gap:6px}
+ #paneOther .model-family-tab{flex:1 1 calc(33.333% - 6px);padding:9px 8px;font-size:12px}
+ #paneEffort .row{padding:12px 14px;min-height:48px}
+ .quick-model-actions>button{flex-basis:100%;width:100%}
+ #modelPill{max-width:100%;white-space:normal}
+}
+@media(max-width:359px){.quick-model-header{flex-direction:column}.quick-model-customize{width:100%}}
+
+@media(max-width:480px){
+ .message-actions{gap:5px}.message-action{width:44px;height:44px;flex-basis:44px}
+ #layerEditResponse textarea{font-size:16px;min-height:140px}
+ #layerEditResponse form>.btn{width:100%;margin:8px 0 0}
+}
+
+@media (max-width: 440px) {
+  .key-card { width: 100%; box-sizing: border-box; }
+  .key-card .key-info { padding: 10px 12px; gap: 6px; }
+  .key-card .key-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .key-card .key-actions button { padding: 8px 4px; min-height: 42px; border-radius: 12px; line-height: 1.3; font-size: 11px; }
+  .key-metric-row { gap: 8px; }
+  .key-metric-label, .key-metric-value { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+}
+
+@media(max-width:640px){.context-divider{margin:18px 0;padding:12px 6px;font-size:13px}.context-divider .btn{min-height:44px;max-width:100%;white-space:normal}.memory-editor{min-height:45dvh;font-size:16px}.klee-working::before{width:20px;height:20px}}
+
+@media(min-width:320px) and (max-width:640px){.tokenstrip{padding:5px 12px 9px;min-height:92px;height:auto;flex-shrink:0}.tokenstrip .ts-line{width:100%;font-size:11px}.tokenstrip .ts-count{font-size:12px;line-height:1.45}.tokenstrip .ts-meta{font-size:10.5px;line-height:1.5;max-width:100%;margin-top:5px}.tokenstrip .ts-line>svg{margin-left:0!important;width:13px}.studio-tokenstrip{margin:4px 0}.code-index-list,.code-range-output{max-height:38dvh;font-size:11px}}
+
+/* Same typography at every Android viewport; code remains monospace. */
+:root[data-theme=dark]{--message-ink:#EAEAEA}
+@media(max-width:600px){.msg :is(.bubble,.md){font-size:16px;line-height:1.55;letter-spacing:-.01em}.message-actions{flex-wrap:wrap}.klee-working{flex-shrink:0}}
+
+.msg-bubble,.agent-msg{font-size:16px;line-height:1.55;letter-spacing:-.01em}.attachment-card .filechip{white-space:normal;overflow-wrap:anywhere}
+/* Attachment controls keep their own touch area; the original close button stays compact. */
+#chips .chip .mini{width:auto;height:auto;min-height:28px;max-width:140px;padding:4px 6px;font-size:11px;line-height:1.25;white-space:normal;background:transparent}
+.local-file-row>.mini{flex-shrink:0;font-size:11px;max-width:110px;white-space:normal}.local-file-row>.grow{min-width:0}
+.tokenstrip .ts-meta{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.5}
+@media(max-width:600px){.request-error-card .request-retry{width:100%}}
+
+/* Keep the new compact capsule and composer usable at Android phone widths. */
+@media(max-width:640px){
+ #chatScreen #tokenStrip{min-height:0;height:auto;padding:11px 13px 12px;margin-top:7px;margin-bottom:5px}
+ #chatScreen #tokenStrip .ts-count{font-size:11.5px;line-height:1.4}
+ #chatScreen .topbar{gap:8px}
+ #chatScreen .modeswitch button{padding:0 12px;font-size:11px}
+ #chatScreen .composerWrap{padding-left:10px;padding-right:10px}
+ #chatScreen #btnModel{font-size:12px}
+}
+@media(max-width:359px){
+ #chatScreen .modeswitch button{padding:0 9px;font-size:10.5px}
+ #chatScreen .composer{padding:8px}
+ #chatScreen .composerRow{gap:5px}
+ #chatScreen #btnModel{max-width:calc(100% - 135px);padding:0 7px;gap:4px;font-size:11px}
+}
+
+@media(max-width:420px){.web-toggle span{display:none}.web-toggle{width:28px;min-width:28px;padding:0}.composerRow{gap:4px}.composerRow .modelpill{min-width:0;flex-shrink:1}.composerRow .modelpill .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.web-sources{margin-right:0}}
+
+/* Keep the six-position depth control reachable on narrow Android screens. */
+@media(max-width:420px){
+ .composerRow{gap:5px}
+ .composerRow .depth-button{width:32px;height:34px;border-radius:11px}
+ .composerRow .modelpill{min-width:0;flex-shrink:1;padding-left:8px;padding-right:8px}
+ .composerRow .modelpill .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ .composerRow .web-toggle{flex:none}
+ .composerRow .web-toggle span{display:none}
+ .composerRow .spacer{min-width:0;flex:0}
+ #sidebar .side-name{font-size:13px}
+ #sidebar .side-mail{font-size:10px}
+}
+@media(max-height:560px){#sidebar .side-head{padding-top:calc(env(safe-area-inset-top) + 8px);padding-bottom:8px}#sidebar .side-foot{padding-top:8px}.drawer-version{margin-top:7px}.depth-popover{padding-top:14px}.depth-heading{margin-bottom:12px}}
+
+/* 0.8.1: reclaimed globe/effort width belongs to the model name. */
+@media(max-width:420px){
+ #chatScreen #btnModel{max-width:none;min-width:0;flex:1 1 auto;padding-left:10px;padding-right:8px}
+ #chatScreen .composerRow>.depth-button{flex:0 0 32px}
+ #sidebar .history-card{background:transparent!important;border:none!important;box-shadow:none!important;padding-left:0;padding-right:0}
+ #layerModel .model-quota-note{position:static;display:block;line-height:1.4;margin:12px 0 20px}
+ #layerSettings .sheet-body{padding-left:14px;padding-right:14px}
+ #layerSettings .card{padding:14px;max-width:100%;box-sizing:border-box}
+ #layerSettings label:not(.check-label){position:static!important;transform:none!important;display:block;margin:0 0 6px 2px}
+ #layerSettings input:not([type=checkbox]):not([type=radio]),#layerSettings select{min-height:44px;box-sizing:border-box;display:block;width:100%;margin-bottom:14px}
+}
+
+/* Liquid Glass remains on the same four surfaces at every viewport width. */
+@media(max-width:420px){
+ #chatScreen #composer.klee-liquid-glass{border-radius:28px}
+ #chatScreen #modeSwitch.klee-liquid-glass{max-width:100%;min-width:0}
+ #chatScreen #modeSwitch.klee-liquid-glass>button{white-space:nowrap}
+}
+@media(prefers-reduced-motion:reduce){#chatScreen .klee-liquid-glass{scroll-behavior:auto}}
+
+/* 0.9.0: force transparent header wrappers on Android, without touching theme colors. */
+#chatScreen>.topwrap,#chatScreen>.topwrap>.topbar{
+ background:transparent!important;background-color:transparent!important;background-image:none!important;
+ border-bottom:none!important;box-shadow:none!important;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+#chatScreen>#messages{padding-top:calc(var(--klee-header-height,160px) + 6px);scroll-padding-top:calc(var(--klee-header-height,160px) + 6px)}
+
+/* 0.9.1: identical strip/surface separation on mobile; never target glass children. */
+#chatScreen [data-liquid-strip]{
+ background:transparent!important;background-color:transparent!important;background-image:none!important;
+ border:none!important;box-shadow:none!important;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;filter:none!important;
+}
+#chatScreen [data-liquid-strip]::before,#chatScreen [data-liquid-strip]::after{content:none!important;display:none!important}
+
+/* 0.9.2: no opaque drawer sheet on Android; keep all six floating controls usable. */
+#sidebar,#sidebar>.side-head,#sidebar>.side-scroll,#sidebar>.side-foot,#sidebar .drawer-actions{
+ background:transparent!important;background-image:none!important;border:none!important;box-shadow:none!important;
+ -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+}
+#sidebar #sideAvatar.klee-liquid-glass{width:44px;height:44px;min-width:44px}
+#sidebar #sideProfile.klee-liquid-glass{min-width:0;flex:1}
+
+/* 0.9.3 readable history, separate Admin/User settings form geometry. */
+#sidebar #historyCard.klee-liquid-glass{background:rgba(255,255,255,.94)!important;padding-left:10px!important;padding-right:10px!important}
+:root[data-theme=dark] #sidebar #historyCard.klee-liquid-glass{background:rgba(34,34,32,.94)!important}
+@media(max-width:420px){.depth-policy-row{grid-template-columns:1fr}#admin .model-family-tabs{flex-wrap:wrap}#layerSettings .key-actions{flex-wrap:wrap}}
+/* 0.10.0 overrides previous history card and full-screen settings sizing. */
+#sidebar #historyCard{background:transparent!important;padding:0!important;border:0!important;box-shadow:none!important}
+:root[data-theme=dark] #sidebar #historyCard{background:transparent!important}
+@media(max-width:360px){#sidebar .drawer-top-actions{gap:6px}#sidebar .drawer-top-actions #sideNew{font-size:11px;padding:0 8px}.settings-fullscreen .sheet-body{padding-left:12px!important;padding-right:12px!important}.settings-row{padding:16px 14px;gap:10px}}
+
+/* 0.10.1: readable backing ONLY beneath history, never the entire drawer. */
+#sidebar #historyCard.klee-liquid-glass{background:rgba(255,255,255,.97)!important;border:1px solid rgba(255,255,255,.72)!important;border-radius:22px!important;padding:0 12px!important;box-shadow:inset 0 1.5px 1px rgba(255,255,255,.95),inset 0 -2px 3px rgba(0,0,0,.05),0 5px 18px rgba(31,30,29,.10)!important;-webkit-backdrop-filter:blur(24px) saturate(190%)!important;backdrop-filter:blur(24px) saturate(190%)!important;isolation:isolate}
+#sidebar #historyCard.klee-liquid-glass[data-glass-optics=refraction]{-webkit-backdrop-filter:blur(24px) saturate(190%) var(--glass-refraction)!important;backdrop-filter:blur(24px) saturate(190%) var(--glass-refraction)!important}
+#sidebar #historyCard.klee-liquid-glass::before{display:block!important}
+#sidebar #historyCard .chatrow{position:relative}
+:root[data-theme=dark] #sidebar #historyCard.klee-liquid-glass{background:rgba(34,34,32,.97)!important;border-color:rgba(255,255,255,.18)!important}
+/* 0.10.2: do not retain compositing layers or animate scrolling content globally. */
+@media(prefers-reduced-motion:reduce){.settings-fullscreen.layer .sheet{translate:none!important}.layer .sheet,#sidebar,#studio,#admin{transition:none!important}}
+/* Keep settings search text centered despite native WebView search field defaults. */
+#layerSettings .settings-search input[type=search]{height:24px!important;min-height:0!important;line-height:24px!important;margin:0!important;padding:0!important;align-self:center}
+/* 0.10.5: override old generic label layout for actual settings switches. */
+#layerSettings label.settings-toggle-row{display:flex!important;align-items:center!important;padding:16px!important;margin:0!important}
+@media(max-width:360px){#layerSettings .settings-detail-group .settings-row{padding:15px 13px}#layerSettings .settings-page .settings-row-copy{font-size:14px}}
+/* 0.10.6 overlay keeps composer footprint and safe-area spacing unchanged. */
+#composerStack{position:relative;min-width:0}
+#composerStack>#depthPopover{left:0;right:0;bottom:0;width:100%;min-height:100%;border-radius:28px;margin:0}
+@media(max-width:360px){#composerStack>#depthPopover{padding:16px}.depth-heading-actions{gap:8px}#depthPopover .depth-heading>span{font-size:13px}}
+#composerStack>#voicePanel{inset:0;width:100%;height:100%;min-height:100%;border-radius:28px}
+@media(max-width:360px){#composerStack>#voicePanel{padding:12px}.voice-controls{gap:6px}.voice-wave{gap:1px}}
+/* 202: WebView keeps the floating strips empty at every screen width.
+   Material is shared with styles.css; mobile must not replace it with a fill. */
+#chatScreen :is(.topwrap,.topbar,.composerWrap,[data-liquid-strip]){background:transparent!important;border:none!important;box-shadow:none!important}
+#modeSwitch #kleeModeDrop{border-radius:999px;pointer-events:none}
+#composerStack>:is(#voicePanel,#depthPopover){border-radius:28px}
+@media(max-width:360px){.settings-fullscreen [data-settings-glass]{max-width:calc(100vw - 24px)}}
+/* 0.10.13: compact idle search, never forced to viewport width by old rules. */
+#layerSettings .settings-search{max-width:none}
+/* 0.10.14: same 46px / 23px / 13.8px header sizes on narrow screens. */
+/* Keep the compact settings row rhythm even at 320/360px. */
+@media(max-width:360px){#layerSettings.settings-fullscreen .sheet-body{padding-left:16px!important;padding-right:16px!important}#layerSettings .settings-home>.settings-group>.settings-row{padding:11px 14px;gap:12px}#layerSettings .settings-home .settings-row-copy{font-size:16px}}
+/* 707 touch targets retain icon-only capsule geometry. */
+#quickActions button{min-width:40px;min-height:40px}
+/* 909: veil extends16px; its geometry does not change compact row sizing. */
+#layerSettings.settings-fullscreen .sheet-body{padding-top:calc(64px + env(safe-area-inset-top))!important}
+@media(max-width:360px){.usage-meter-card{padding:11px}.usage-meter-count strong{font-size:19px}.usage-meter-grid{gap:8px}}
+/* 1010: halo remains clipped to the app canvas, without horizontal page overflow. */
+#welcomeGlow{max-width:100%;pointer-events:none}
+#welcomeGlow .welcome-glow-orb{bottom:40px;width:135vw;max-width:680px;height:340px}
+/* Preserve composited drawer transforms over mobile breakpoint rules. */
+#sidebar{transition:transform .28s cubic-bezier(.22,1,.36,1);backface-visibility:hidden}
+/* 1313: settings-like admin layout remains usable on narrow WebViews. */
+@media(max-width:360px){#admin.admin-settings-shell .settings-row{padding-left:12px;padding-right:12px;gap:10px;font-size:15px}#admin.admin-settings-shell .admin-title{font-size:18px}#admin .admin-search{left:16px;right:16px}}
+/* 1414: fixed footer slot, only the single capsule's height changes. */
+#chatScreen .composerRow>#modelSlot{height:42px;min-width:68px}
+#modelWheel,#modelWheelList,#modelWheelClose{touch-action:none}
+
+/* 1515: do not let narrow-screen flex rules offset the label or portal X. */
+#chatScreen .composerRow #btnModel .model-pill-label{flex:1;padding:0 26px;text-align:center}
+body>#modelWheelClose{position:fixed;z-index:999;max-width:none;flex:none}
+
+#chatScreen .composerRow #btnModel .model-pill-label{text-overflow:clip;white-space:nowrap}
+/* Keep the compact header consistent on narrow Android viewports. */
+@media(max-width:420px){#chatScreen #modeSwitch>button{padding:0 10px;font-size:12px}}
+/* Prompt1717: text cannot displace settings switches. */
+.settings-row-copy,.settings-toggle-copy,.admin-row-copy{flex:1;min-width:0;padding-right:12px;overflow:hidden;text-overflow:ellipsis}
+.settings-row-copy>*,.admin-row-copy>*{overflow:hidden;text-overflow:ellipsis}
+.settings-row input[type=checkbox],.settings-row .switch,.settings-row .settings-switch,.admin-ios-toggle,.settings-row-icon{flex-shrink:0;position:relative;z-index:2}
+.chat-scroll-down{position:absolute;right:18px;bottom:170px;width:38px;height:38px;border-radius:50%;z-index:20;background:var(--panel,#28282c);color:inherit;border:1px solid #8885;font-size:24px}
+.chat-scroll-down[hidden]{display:none}.answer-extra{display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 14px}.code-fold{border:1px solid #8884;border-radius:12px;margin:10px 0;overflow:hidden}.code-fold>summary{padding:12px;cursor:pointer}.code-fold>pre{margin:0}
+.files.image-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.image-grid .attachment-card{min-width:0}.image-grid .image-attachment .filechip{display:block;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 0 6px}.image-grid .image-attachment img{display:block;width:100%!important;height:96px!important;object-fit:cover!important;border-radius:12px!important;margin:0 0 6px!important}.attachment-size{font-size:10px;color:var(--muted);display:block}.attachment-summary{width:100%;grid-column:1/-1;color:var(--muted)}#chips{flex-wrap:wrap}#chips .image-chip{width:calc(33.33% - 8px);min-width:0;display:flex;flex-direction:column;position:relative;overflow:hidden;border-radius:12px}#chips .image-chip img{width:100%;height:82px;object-fit:cover}#chips .image-chip b{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#chips .image-chip>button{position:absolute;right:2px;top:2px}#chatScreen .topwrap{--scroll-fade:0;backdrop-filter:blur(calc(var(--scroll-fade)*18px))}
+mark.chat-match{background:#ffdf7080;color:inherit;border-radius:3px}mark.chat-match.is-current{outline:2px solid var(--accent,#d97757)}
+/* 1818: compact fixed circles leave the flexible model capsule its full width. */
+#chatScreen .composerRow{gap:6px}
+#chatScreen .composerRow :is(#btnPlus,#btnDepth,#btnVoice,#btnSend){width:38px!important;height:38px!important;min-width:38px!important;flex:0 0 38px!important;padding:8px}
+#chatScreen .composerRow>.spacer{display:none}
+#chatScreen .composerRow>#modelSlot{flex:1;min-width:0}
+#chatScreen .composerRow #btnModel{padding-left:5px;padding-right:5px;min-width:0}
+#chatScreen .composerRow #btnModel .model-pill-label{padding:0 10px;font-size:clamp(10px,3.1vw,12px);letter-spacing:-.02em;white-space:nowrap;text-align:center}
+#chatScreen .message-actions .message-action{width:36px;height:36px;flex-basis:36px}
+#chatScreen .settings-row-copy,#admin .settings-row-copy{white-space:nowrap}
+#chatScreen #modelWheel #btnModel .model-pill-label{padding:0 4px}
+#chatScreen #modelWheel #btnModel>.model-pill-chevron{right:2px;width:8px;height:8px}
+/* 1919: never move the expanding header capsule on the Y axis. */
+#chatScreen .topbar>#chatHeaderSlot{height:42px;align-self:center}
+#chatScreen #chatHeaderActions{top:0;bottom:auto;margin:0;transform:translateX(0)}
+#layerSettings .settings-search.compact-search-capsule,#layerSettings .settings-search.compact-search-capsule.is-searching,#admin.admin-settings-shell .admin-search.compact-search-capsule{left:0;right:0;width:calc(100% - 64px);max-width:280px;height:42px;margin:0 auto}
+/* Responsive 2323 widgets: no animated layout or permanent compositor layers. */
+@media(max-width:600px){.klee-table-overlay{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}.klee-table-dialog{border-radius:0;padding:12px 8px}.klee-table-toolbar{gap:6px;padding:8px}.klee-table-toolbar .klee-rich-button{font-size:12px;padding:10px 8px;min-height:40px}.klee-quiz-card,.klee-quiz-pending{padding:13px}.klee-quiz-head{align-items:flex-start;flex-wrap:wrap}.klee-quiz-actions .klee-rich-button{min-height:42px}.klee-table-scroll td,.klee-table-scroll th{max-width:270px}}
+/* Expanded 2323: one warm palette across chat, settings, Admin and Studio. */
+:root{--model-aura:rgba(168,162,148,.18);--msg-font-size:16px;--msg-font-family:'Inter',sans-serif;--msg-line-height:1.65;--glass-edge:rgba(122,120,112,.18)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#17161A;--card:#1F1E23;--surface:rgba(34,33,39,.72);--soft:#29272F;--soft2:#34313B;--line:rgba(255,255,255,.10);--border-color:rgba(255,255,255,.10);--glass-edge:rgba(255,255,255,.10);--ink:#EDEAE4;--message-ink:#EDEAE4;--muted:#9E9A92;--accent:#D97757;--accent-soft:#D9775724}
+:root[data-theme=dark] body :is(.klee-liquid-glass,.settings-group,.card,.sheet,.answer-popover,.chat-artifact,.memory-fact,.studio-pr-controls){background:var(--surface)!important;color:var(--ink);border-color:var(--glass-edge)!important}
+:root[data-theme=dark] body :is(#sidebar,#studio,#admin,.settings-fullscreen .sheet,.klee-table-dialog){background:var(--bg)!important;color:var(--ink)}
+:root[data-theme=dark] body :is(input,select,textarea,.sbtn,.btn,.agent-msg,.bubble){background-color:var(--card);color:var(--ink);border-color:var(--line)}
+:root[data-theme=dark] body :is(.settings-row,.settings-note,.tiny,.hint,.klee-rich-note){color:var(--muted)}
+:root[data-theme=dark] .klee-table-scroll th{background:#2B2930;color:var(--ink)}
+:root[data-theme=dark] .klee-quiz-option.is-correct{background:#8caa8623!important;color:#AEC6A7}:root[data-theme=dark] .klee-quiz-option.is-wrong{background:#b7786020!important;color:#D59C86}
+:root[data-theme=dark] body .klee-liquid-glass:not(.is-morphing){backdrop-filter:blur(20px) saturate(160%);-webkit-backdrop-filter:blur(20px) saturate(160%)}
+#chatScreen .topwrap{background:linear-gradient(to bottom,var(--bg) 70%,transparent)!important}#chatScreen .composerWrap:before{background:linear-gradient(to top,var(--bg) 60%,transparent)!important}
+#chatInner .md{font-size:var(--msg-font-size);font-family:var(--msg-font-family);line-height:var(--msg-line-height)}#chatInner .md :is(p,li,td,th){font-size:inherit;line-height:inherit}
+#welcome .star{filter:drop-shadow(0 0 22px var(--model-aura))}#welcomeGlow .welcome-glow-orb{background:radial-gradient(ellipse,var(--model-aura),transparent 70%)!important}
+
+#chatScreen{isolation:isolate}
+
+
+body.zen-mode #chatScreen .topwrap{transform:translateY(-110%);opacity:0;pointer-events:none}body.zen-mode #chatScreen .composerWrap{transform:translateY(110%);opacity:0;pointer-events:none}body.zen-mode #messages{padding-top:12px!important;padding-bottom:12px!important}#chatScreen .topwrap,#chatScreen .composerWrap{transition:transform .3s ease,opacity .3s ease}
+.zen-exit{position:fixed;right:14px;top:max(14px,env(safe-area-inset-top));z-index:145;opacity:.65;color:#7A7870;border:1px solid var(--line);border-radius:50%;width:36px;height:36px}
+.welcome-scenarios{display:grid;grid-template-columns:1fr 1fr;gap:9px;max-width:390px;margin:24px auto 0;transition:opacity .2s ease,transform .2s ease}.welcome-scenarios button{padding:12px 10px;color:#7A7870;font-size:12px;text-align:left;border:1px solid var(--line);border-radius:15px}.welcome-scenarios.is-typing{opacity:0;transform:translateY(-8px) scale(.97);pointer-events:none}
+.slash-palette{position:absolute;bottom:100%;left:12px;right:12px;margin-bottom:12px;max-height:290px;overflow:auto;z-index:80;padding:8px}.slash-command{display:block;width:100%;background:transparent;border:0;border-radius:10px;padding:11px 14px;text-align:left;color:#7A7870}.slash-command[aria-selected=true]{background:#7a787018}.slash-palette[hidden]{display:none}
+.chat-timeline{position:fixed;right:4px;top:28%;height:42%;width:16px;z-index:90;display:flex;flex-direction:column;align-items:center;justify-content:space-around;opacity:0;pointer-events:none;transition:opacity .2s ease;touch-action:none}.chat-timeline.is-visible{opacity:.8;pointer-events:auto}.chat-timeline[hidden]{display:none}.timeline-dot{border:0;background:#7A7870;width:4px;min-height:4px;height:4px;border-radius:50%;padding:0}.timeline-tip{position:fixed;right:26px;width:min(270px,75vw);z-index:100;font-size:12px;padding:10px;pointer-events:none;overflow-wrap:anywhere}
+.stream-micro{position:absolute;bottom:100%;right:12px;padding:5px 10px;font-size:11px;color:#7A7870;margin-bottom:4px}.stream-micro[hidden]{display:none}.memory-save-chip{display:flex;align-items:center;gap:6px;font-size:12px;padding:8px;margin-top:10px;width:fit-content}.memory-save-chip[hidden]{display:none}
+.klee-quiz-progress{accent-color:#D97757}.klee-quiz-progress::-webkit-progress-value{background:#D97757}.klee-quiz-jumps .is-correct{color:#698261;border-color:#8caa8666}.klee-quiz-jumps .is-wrong{color:#ad7057;border-color:#b7786066}
+.klee-quiz-pending{position:relative;overflow:hidden}.klee-quiz-pending:after{content:'';position:absolute;inset:0;background:linear-gradient(100deg,transparent 20%,#d9775715 50%,transparent 80%);transform:translateX(-100%);animation:klee-shimmer 1.8s ease-in-out infinite;pointer-events:none}@keyframes klee-shimmer{to{transform:translateX(100%)}}@keyframes klee-breathe{50%{opacity:.2;transform:scale(.92)}}
+.memory-fact{padding:12px;margin:10px 0;display:grid;gap:8px}.memory-fact textarea{min-height:80px;resize:vertical}.memory-fact :is(input:not([type=checkbox]),textarea),.studio-pr-controls input:not([type=checkbox]){box-sizing:border-box;width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit}.memory-fact label{display:flex;justify-content:space-between;gap:12px}.memory-fact input[type=checkbox],.studio-pr-controls input[type=checkbox]{appearance:none;width:38px;height:23px;border-radius:20px;background:#7a787050;position:relative;flex-shrink:0}.memory-fact input[type=checkbox]:before,.studio-pr-controls input[type=checkbox]:before{content:'';position:absolute;top:3px;left:3px;width:17px;height:17px;border-radius:50%;background:#eee;transition:transform .18s ease}.memory-fact input:checked,.studio-pr-controls input:checked{background:#7A7870}.memory-fact input:checked:before,.studio-pr-controls input:checked:before{transform:translateX(15px)}
+.appearance-controls{padding:16px}.appearance-controls label{display:block}.appearance-controls input[type=range]{width:100%;accent-color:#7A7870}.appearance-controls p{padding:16px;border:1px solid var(--line);border-radius:12px}.chat-artifact{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px;margin:8px 0 16px}.code-language{margin-right:auto;font-family:var(--mono);font-size:11px;color:#7A7870;text-transform:uppercase}.code-actions{align-items:center}.klee-math{overflow-x:auto;max-width:100%}
+.studio-file-tabs{display:flex;overflow-x:auto;gap:6px;min-height:0;flex-shrink:0}.studio-file-tab{display:flex;align-items:center;flex-shrink:0;border-bottom:2px solid transparent}.studio-file-tab.is-active{border-color:#7A7870;background:#7a787015}.studio-file-tab button{border:0;white-space:nowrap}.selection-ai{align-self:flex-end;margin:5px}.selection-ai[hidden]{display:none}.agent-checklist{padding:10px;margin:8px}.agent-checklist p{font-size:12px;margin:5px 0}.studio-pr-controls{padding:12px;margin:10px;display:grid;gap:8px}.studio-pr-controls label{display:flex;align-items:center;justify-content:space-between}.preview-console{max-height:32vh;overflow:auto;padding:8px 14px;font-family:var(--mono);font-size:12px;border-top:1px solid var(--line)}.preview-console summary{cursor:pointer}.console-error{color:#b77860}.console-warn{color:#9e8b63}.preview-source{height:100%;overflow:auto;white-space:pre-wrap;color:var(--ink);margin:0}.preview-source[hidden],#previewFrame[hidden]{display:none}
+button,input,select,textarea,summary{-webkit-tap-highlight-color:transparent}button:focus:not(:focus-visible){outline:none}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:none;box-shadow:0 0 0 2px #7a787066}
+@media(prefers-reduced-motion:reduce){#chatScreen,#messages,#chatScreen .topwrap,#chatScreen .composerWrap,.welcome-scenarios{transition:none!important}.klee-quiz-pending:after,.is-streaming #btnSend:after{animation:none!important}body.drawer-open #chatScreen,body:has(.layer.open) #chatScreen,body:has(#modelWheel.is-open) #messages{transform:none}}
+@media(max-width:360px){.welcome-scenarios{gap:6px}.welcome-scenarios button{font-size:11px;padding:10px 7px}.chat-artifact{gap:7px}.preview-console{max-height:25vh}}
+:root[data-theme=light] #studio,:root[data-theme=light] #studio.light{--sbg:#F9F8F6;--spanel:#FFFFFF;--sline:#E8E6DF;--sink:#1F1E1D;--smuted:#6E6B65;--scode:#FFFFFF;background:var(--sbg);color:var(--sink)}:root[data-theme=dark] #studio,:root[data-theme=dark] #studio.light{--sbg:#17161A;--spanel:#1F1E23;--sline:rgba(255,255,255,.1);--sink:#EDEAE4;--smuted:#9E9A92;--scode:#1B1A1F;background:var(--sbg);color:var(--sink)}
+.code-fold>summary .code-actions{display:flex;flex-wrap:wrap;margin-top:5px}.code-fold>summary .code-actions button{background:transparent;color:#7A7870}
+.slash-palette{pointer-events:auto}.stream-micro{pointer-events:none}
+.klee-quiz-explanation{animation:klee-explanation-in .18s ease}.stream-micro:before{content:'✦';display:inline-block;margin-right:6px;color:#D97757;text-shadow:0 0 12px var(--model-aura);animation:klee-breathe 1.8s ease-in-out infinite}@keyframes klee-explanation-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+:root[data-theme=dark] body #chatScreen :is(#composer,#modelWheel,#modelWheelFrame,#modelWheelClose).klee-liquid-glass,:root[data-theme=dark] body #layerSettings .klee-liquid-glass,:root[data-theme=dark] body #admin.admin-settings-shell :is(.settings-group,.card){background:rgba(34,33,39,.72)!important;border-color:rgba(255,255,255,.10)!important}
+@media(prefers-reduced-motion:reduce){.klee-quiz-explanation,.stream-micro:before{animation:none!important}}
+/* Cross-fade the old aura with opacity, never animate gradients or blur filters. */
+#welcomeGlow .welcome-glow-orb:before{content:'';position:absolute;inset:0;border-radius:inherit;background:radial-gradient(ellipse,var(--previous-model-aura,transparent),transparent 70%);opacity:0;transition:opacity .45s ease;pointer-events:none}.model-aura-transition #welcomeGlow .welcome-glow-orb:before{opacity:1;transition:none}
+
+@media(prefers-reduced-motion:reduce){#welcomeGlow .welcome-glow-orb:before,#btnModel:after{transition:none}}
+#btnModel{position:relative}
+/* 2525: bounded controls, no orphan close overlay or header scroll arrow. */
+body>.chat-scroll-down.klee-liquid-glass{position:fixed!important;left:50%!important;right:auto!important;top:auto!important;bottom:calc(var(--composer-h,var(--composer-height,160px)) + 12px)!important;transform:translateX(-50%);width:36px!important;height:36px!important;min-width:36px;max-width:36px;min-height:36px;max-height:36px;padding:0!important;display:grid;place-items:center;border-radius:50%;border:1px solid var(--glass-edge,#7a787035);background:rgba(248,247,243,.78)!important;color:#7A7870;box-shadow:0 2px 12px #27251e0c;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .16s ease,visibility .16s;z-index:80;-webkit-tap-highlight-color:transparent}
+body>.chat-scroll-down.is-visible{opacity:1;visibility:visible;pointer-events:auto}body>.chat-scroll-down svg{width:16px!important;height:16px!important;flex:none}
+:root[data-theme=dark] body>.chat-scroll-down.klee-liquid-glass{background:rgba(34,33,39,.78)!important}
+body.zen-mode>.chat-scroll-down,body.drawer-open>.chat-scroll-down,body:has(.layer.open)>.chat-scroll-down,body:has(#admin.open)>.chat-scroll-down,body:has(#studio.open)>.chat-scroll-down{opacity:0;visibility:hidden;pointer-events:none}
+body>#modelWheelClose{box-sizing:border-box!important;width:34px!important;min-width:34px!important;max-width:34px!important;height:34px!important;min-height:34px!important;max-height:34px!important;padding:0!important;font-size:17px!important;color:#7A7870!important;background:rgba(248,247,243,.90)!important}#modelWheelClose[hidden],#modelWheelClose[aria-hidden=true],.zen-exit[hidden]{display:none!important}.zen-exit{max-width:36px;max-height:36px;background:var(--surface,rgba(248,247,243,.8))!important}
+#chatHeaderActions:not(.expanded) #chatSearchContents{visibility:hidden;pointer-events:none}#chatHeaderActions.expanded #chatSearchContents{visibility:visible}
+#modeSwitch:after{content:none!important;display:none!important}
+/* Reserve actual scrollable space below the last row, including safe area. */
+#layerSettings.settings-fullscreen .sheet-body,#layerSettings .settings-find-panel,#admin.admin-settings-shell .admin-scroll,.admin-subscreen .sheet-body,#layerAdminList .sheet-body,#layerUserEditor .sheet-body{padding-bottom:calc(env(safe-area-inset-bottom) + 96px)!important;scroll-padding-bottom:calc(env(safe-area-inset-bottom) + 96px)!important;box-sizing:border-box}
+#layerSettings .appearance-page{display:grid;gap:16px;min-width:0}#layerSettings .appearance-theme-card{padding:16px!important}#layerSettings .appearance-theme-card h3{font-size:16px;margin:0 0 14px}.appearance-theme-choices{display:flex;gap:8px;flex-wrap:wrap}.appearance-theme-choices button{flex:1;min-width:75px}.appearance-theme-choices button[aria-pressed=true]{border-color:#7A7870;background:#7a787014}
+/* Real flex slots replace overlapping absolute-position drawer actions. */
+#sidebar .side-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#sidebar .side-head #sideProfile{flex:1 1 100px;min-width:0}#sidebar .side-head #sidePlan{flex:0 0 auto;position:static;margin:0}
+#sidebar .drawer-header-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;margin-left:auto}#sidebar .drawer-header-actions :is(#sideSettings,#sideAdmin){position:static!important;inset:auto!important;flex:0 0 36px;width:36px!important;height:36px!important;min-height:36px!important;padding:8px!important;display:grid;place-items:center;margin:0!important;border-radius:50%!important;color:#7A7870!important;background:var(--surface,rgba(248,247,243,.8))!important;border:1px solid var(--glass-edge,#7a787025)}#sidebar .drawer-header-actions svg{width:20px;height:20px;flex:none}
+#sidebar .drawer-top-actions{display:flex;gap:8px}#sidebar .drawer-top-actions #sideNew{width:100%}
+/* Admin headers use available width rather than two phantom 68px gutters. */
+#admin.admin-settings-shell .admin-head{gap:10px;align-items:center;justify-content:flex-start;height:auto;min-height:calc(64px + env(safe-area-inset-top))}
+#admin.admin-settings-shell .admin-title{position:static;inset:auto;display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;line-height:1.25;font-size:18px;white-space:normal;overflow:visible;text-overflow:clip}
+#admin.admin-settings-shell.admin-detail-open .admin-title{font-size:16px}#admin .admin-title-text{min-width:0;white-space:normal;overflow-wrap:anywhere}#admin .admin-title>svg{width:20px;height:20px;flex:0 0 20px}#admin #adminDbBadge{display:none!important}
+.admin-subscreen .sheet-head{gap:10px}.admin-subscreen .sheet-title{font-size:16px!important;line-height:1.3;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+#admin.admin-settings-shell .settings-row.klee-card,.admin-subscreen .settings-row.klee-card{display:flex;align-items:center;gap:12px;width:100%;min-width:0;padding:14px 16px;margin:0 0 10px;border:1px solid var(--glass-edge,#7a787020);border-radius:18px;background:var(--surface,rgba(255,255,255,.78));text-align:left;color:var(--ink);white-space:normal;box-sizing:border-box}
+#admin .klee-card .settings-row-copy{flex:1;min-width:0;overflow-wrap:anywhere}#admin .klee-card>svg{width:22px;height:22px;flex:0 0 22px}#admin .klee-card .settings-chevron{margin-left:auto;color:#7A7870}
+#admin .admin-user-card{padding:14px 16px;border-radius:18px;margin-bottom:10px;border:1px solid var(--glass-edge,#7a787020);box-sizing:border-box;min-width:0}.admin-user-top,.admin-user-bottom{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.admin-user-top{margin-bottom:10px}.admin-user-email{font-size:14px;font-weight:550;flex:1;min-width:100px;overflow-wrap:anywhere}.admin-user-badges,.admin-user-actions{display:flex;gap:6px;flex-wrap:wrap}.admin-user-badge{font-size:10px;line-height:1.4;padding:3px 6px;border:1px solid #7a787035;border-radius:7px;color:#7A7870}.admin-user-name{font-size:12px;color:var(--muted);min-width:0;flex:1;overflow-wrap:anywhere}.admin-user-actions button{font-size:12px;padding:7px 9px}
+@media(max-width:360px){#sidebar .side-head #sideProfile{flex-basis:90px}#admin .admin-user-bottom{align-items:flex-start}.admin-user-actions{width:100%}#admin.admin-settings-shell .admin-title{gap:8px}}
+@media(prefers-reduced-motion:reduce){body>.chat-scroll-down.klee-liquid-glass{transition:none}}
+/* 2727: header and composer share a single compact row at 320–430px. */
+#chatScreen[data-mode=studio]>.topwrap>.topbar{grid-template-columns:38px minmax(0,1fr) 102px;gap:6px}
+#chatScreen[data-mode=studio] #chatHeaderSlot{width:102px;min-width:0}#chatScreen[data-mode=studio] #chatHeaderActions{height:38px;width:102px!important;box-sizing:border-box;display:flex;justify-content:space-evenly}
+#chatScreen[data-mode=studio] #chatHeaderActions .header-action{width:30px;min-width:30px;height:30px;flex:0 0 30px;padding:6px}
+#chatScreen[data-mode=studio] #modeSwitch>button{padding:0 8px;white-space:nowrap}
+#chatScreen .mode-page{backface-visibility:hidden}#chatScreen .composerRow #btnCompact{background:transparent;color:#7A7870;border:1px solid #7a787025}
+#chatScreen .mode-pager #messages{padding-top:calc(env(safe-area-inset-top) + 145px);scroll-padding-top:calc(env(safe-area-inset-top) + 145px)}
+#chatScreen .mode-pager #studio{background:transparent!important}
+#chatScreen #modelWheel:not(.is-open) #btnModel .model-pill-label{padding:0;white-space:nowrap;text-overflow:ellipsis!important;font-size:12px!important}
+#chatScreen .composerRow{gap:6px}#chatScreen #modelWheel:not(.is-open){height:38px;min-height:38px}#chatScreen .composerRow>#modelSlot{height:38px}
+#chatScreen .composerRow #btnModel{height:38px;min-height:38px}#chatScreen .composerRow #btnModel .model-pill-label{line-height:38px}
+#chatScreen[data-mode=studio] #modeSwitch .klee-glass-drop{transition:transform .36s cubic-bezier(.22,1.12,.34,1)}
+@media(max-width:360px){#chatScreen[data-mode=studio]>.topwrap>.topbar{grid-template-columns:34px minmax(0,1fr) 94px;gap:4px;padding-left:10px;padding-right:10px}#chatScreen[data-mode=studio] #chatHeaderSlot,#chatScreen[data-mode=studio] #chatHeaderActions{width:94px!important}#chatScreen[data-mode=studio] #modeSwitch>button{font-size:10px;padding:0 6px}#chatScreen #studio .studio-tabs button{font-size:11px;padding:0 7px}#chatScreen .composerRow{gap:4px}}
+#chatScreen #studio .studio-tabs{width:calc(100% - 24px);max-width:calc(100% - 24px)}
+#chatScreen #studio .studio-body{width:100%;min-width:0}
+#chatScreen #studio .studio-pane{min-width:0;box-sizing:border-box}
+/* overflow:clip prevents focus/resize from programmatically scrolling the pager itself. */
+@supports(overflow:clip){#chatScreen .mode-viewport,#chatScreen .mode-page{overflow:clip}}
+
+/* 2828: static composer surface; the text editor never paints a focus box. */
+#composer #input, #composer textarea, .composer textarea,
+#composer textarea:is(:focus,:focus-visible,:active),
+.composer textarea:is(:focus,:focus-visible,:active) {
+ border: none !important; outline: none !important; box-shadow: none !important;
+ background: transparent !important; border-radius: 0 !important;
+ -webkit-tap-highlight-color: transparent;
+}
+#composer::before, #composer::after, .composer::before, .composer::after,
+#composerStack::before, #composerStack::after, #messages::before, #messages::after {
+ content: none !important; display: none !important; animation: none !important;
+}
+#composer.klee-liquid-glass {
+ animation: none !important; background-image: none !important;
+ border: 1px solid color-mix(in srgb, var(--text, #888) 14%, transparent) !important;
+ box-shadow: 0 5px 22px rgb(0 0 0 / .10) !important;
+ --glass-refraction: none;
+}
+#composer .native-glass-lens, #composer canvas, #composer > svg { display:none !important; }
+
+/* 3030: reserve actual header/token-card height before the first model caption. */
+#chatScreen #chatPage>#messages {
+ padding-top:max(calc(env(safe-area-inset-top) + 164px),var(--chat-top-clearance,0px));
+ scroll-padding-top:max(calc(env(safe-area-inset-top) + 164px),var(--chat-top-clearance,0px));
+}
+.klee-math {
+ font-family:"Cambria Math","STIX Two Math","Times New Roman",serif;
+ color:inherit;word-break:normal;overflow-wrap:normal;
+}
+.klee-math-inline { display:inline;overflow:visible; }
+.klee-math-block {
+ display:block;max-width:100%;box-sizing:border-box;overflow-x:auto;overflow-y:hidden;
+ margin:10px 0;padding:10px 2px;text-align:center;white-space:nowrap;
+ -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
+}
+.klee-math-block>.katex-display { margin:0;min-width:max-content; }
+.klee-math .katex { font-size:1.08em; }
+.klee-math .katex * { color:inherit!important; }
+#messages .code-actions .mini { color:var(--text)!important;background:var(--soft2)!important;border:1px solid var(--line)!important; }
+
+/* 3131: generation changes only the send glyph; no ring/pulse/colored aura. */
+#chatScreen :is(#composer,.composer,.composerWrap,#composerStack,#btnSend),
+#chatScreen :is(#composer,.composer,.composerWrap,#composerStack,#btnSend):is(.generating,.streaming,.is-streaming,.busy,.sending,.pulse) {
+ animation:none!important;
+}
+#btnSend { position:relative; }
+#btnSend::before,#btnSend::after,
+#chatScreen .composerWrap::before,#chatScreen .composerWrap::after {
+ content:none!important;display:none!important;animation:none!important;
+}
+#chatScreen #btnSend.generating { box-shadow:none!important;outline:none!important;filter:none!important; }
+.thinking-summary { font-variant-numeric:tabular-nums;min-height:20px; }
+.ai-meta { font-variant-numeric:tabular-nums; }
+
+/* 3434: backdrop never scales, shifts, rounds or dims behind navigation. */
+html body :is(#chatScreen,.app-shell,.klee-pager,#messages){
+ transform:none!important;translate:none!important;scale:none!important;rotate:none!important;
+ border-radius:0!important;filter:none!important;
+ transition:none!important;
+}
+/* The layer is opaque even while its inner content enters/exits. */
+html body :is(#layerSettings,#admin,[id^="layerAdmin"],#layerUserEditor),
+html body :is(#layerSettings,[id^="layerAdmin"],#layerUserEditor)>.sheet{
+ background:var(--bg)!important;background-image:none!important;
+ backdrop-filter:none!important;-webkit-backdrop-filter:none!important;
+ opacity:1!important;translate:none!important;transform:none!important;
+ border-radius:0!important;transition:none!important;
+}
+/* Keep a static neutral model capsule. Aura still belongs to the welcome halo. */
+html body #chatScreen :is(#btnModel,#modelSlot,#modelWheel){
+ box-shadow:none!important;outline:none!important;animation:none!important;
+ transition-property:height,min-height,max-height!important;
+}
+html body #btnModel::before,html body #btnModel::after{
+ content:none!important;display:none!important;animation:none!important;
+ box-shadow:none!important;transition:none!important;
+}
+
+/* 3737: preserve clearance under the fixed search capsules at every viewport. */
+.settings-fullscreen .sheet-body,#admin .admin-scroll{padding-bottom:calc(96px + env(safe-area-inset-bottom))!important}
+@media(max-width:380px){#sidebar .side-head{gap:4px!important}.drawer-header-actions{gap:6px!important}#sideAvatar{width:26px!important;height:26px!important;min-width:26px!important}.drawer-header-actions #sidePlan{max-width:46px!important;padding-inline:4px!important}#sideMail{font-size:10px!important}}
+
+/* 3838: native dark compositor must clip the glass at all four rounded corners. */
+html body #chatScreen #composer.klee-liquid-glass{border-radius:28px!important;overflow:hidden!important;background-clip:padding-box!important}
+
+/* 3939 mobile: remove the obsolete always-visible token card clearance. */
+html body #chatScreen #chatPage>#messages{padding-top:max(calc(env(safe-area-inset-top) + 78px),var(--chat-top-clearance,0px))!important;scroll-padding-top:80px!important}
+html body #chatScreen .topbar{grid-template-columns:82px minmax(0,1fr) 86px!important}
+html body #chatScreen[data-mode=studio] .topbar{grid-template-columns:82px minmax(0,1fr) 102px!important}
+@media(max-width:360px){html body #chatScreen .topbar{padding-inline:10px!important;gap:4px!important}html body #chatScreen #modeSwitch>button{font-size:9px!important;padding-inline:4px!important}}
+
+/* 4242 narrow screens and safe areas retain three complete capsules. */
+@media(max-width:420px){html body #chatScreen .composerWrap{padding-left:max(10px,env(safe-area-inset-left))!important;padding-right:max(10px,env(safe-area-inset-right))!important}html body #chatScreen .composerRow{grid-template-columns:89px minmax(0,1fr) 89px!important;gap:7px!important}html body #chatScreen #btnModel .model-pill-label{font-size:11px!important}}
+@media(max-width:340px){html body #chatScreen #composer{padding:10px!important}html body #chatScreen .composerRow{gap:5px!important}html body #chatScreen .topbar{padding-inline:14px!important}}
+html body #chatScreen .composerRow>.composer-capsule[hidden],html body #composer [hidden]{display:none!important}

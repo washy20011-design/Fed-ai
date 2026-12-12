@@ -1,0 +1,8 @@
+/* WebView adaptations; the source stylesheet remains untouched in styles.css. */
+html { min-height: 100%; }
+body { min-height: var(--app-height, 100dvh); }
+#chatScreen { height: var(--app-height, 100dvh); min-height: 0; }
+#messages { min-height: 0; padding-bottom: calc(var(--composer-height, 200px) + 20px); }
+.composerWrap { bottom: var(--keyboard-inset, 0px); }
+.layer { bottom: var(--keyboard-inset, 0px); }
+html.keyboard-open .composerWrap { padding-bottom: 8px; }

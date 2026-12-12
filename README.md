@@ -65,3 +65,12 @@ python -m unittest discover -s tests -v
 ## Автономный Android-клиент
 
 Новый клиент находится в [`mobile/`](mobile/README.md). Он использует Capacitor, Firebase Client SDK и прямые запросы к LLM без Render. Автосборка APK — workflow `Android APK`. Перед входом необходимо включить Firebase Email/Password Auth и опубликовать проверенные правила Firestore. Полный список реализованных возможностей и ограничений переноса указан в документации клиента.
+
+
+## klee Android — актуальная мобильная версия
+
+Исходники Capacitor Android находятся в [`mobile/`](mobile/README.md).
+Актуальная версия: **0.42.0 / versionCode 108**, applicationId `ai.fed.mobile`.
+Редизайн 4242: минимальная шапка, три капсулы композера, меню + с выбором удержанием.
+Установочный APK с прежней подписью: [Release v0.42.0](https://github.com/washy20011-design/Fed-ai/releases/tag/v0.42.0).
+CI debug APK подписывается отдельным временным CI-сертификатом; для совместимого обновления используйте APK из Release. Закрытый ключ исходной подписи не публикуется.
